@@ -1,0 +1,32 @@
+;;; -*- Mode: Lisp; Package: WEB-OBJECTS -*-
+;;; Pages in a page: <iframe>, <frame> and <object>. Their documents are read, and the page's scripts can look into those that are of its own site; scripts of their own don't run yet. Written from HTML, 4.8.5 and 7 (WHATWG). Ours.
+(in-package "WEB-OBJECTS")
+
+(defun frame-builtins ()			;what a frame's window has above it: Window's prototype, and what every window has, such as Array
+  (let ((r (this-realm)))
+    (or (getf (realm-more r) :builtins)
+	(let ((o (js:new-object (proto-for (iface "Window")))) (g (js:our :global)))
+	  (dolist (k (js:iterator-list (js:js-call (js:get-value (js:our :object-constructor) (js:n "getOwnPropertyNames")) :undefined g))) (let ((s (lisp-text k))) (if (and (> (length s) 1) (char<= #\A (char s 0) #\Z)) (js:put-own o (js:to-key k) (js:get-value g (js:to-key k)) 5))))
+	  (setf (getf (realm-more r) :builtins) o)))))
+(defun make-frame-window (e d address)
+  (let* ((w (make-window :more (list :frame e :document d))) (x (iface "Window")) (g (new-guest w x (frame-builtins))))
+    (setf (platform-mirror w) g (window-card w) (js:guest-more g) (in-card d :window) w (in-card d :address) address) w))
+(defun show-frame (e d address) (let ((w (in-card e :frame))) (if w (setf (getf (window-more w) :document) d (in-card d :window) w (in-card d :address) address) (setf (in-card e :frame) (make-frame-window e d address)))))
+(defun blank-page () (read-html "<!doctype html><html><head></head><body></body></html>"))
+(defun frame-came (e) (if (and (tag= e :object) (not (attribute e "data"))) nil (progn (let ((d (read-html ""))) (mark-parsed d) (show-frame e d "about:blank")) (load-frame e))))
+(defun frame-loaded (e) (if (in-page-p e) (fire e "load")))
+(defun load-frame (e)
+  (let* ((text (if (tag= e :iframe) (attribute e "srcdoc") nil)) (src (attribute e (if (tag= e :object) "data" "src"))) (a (if (and src (string/= src "")) (absolute-address e src) nil)) (turn (one-more (card-more (card e)) :turn)))
+    (cond (text (more-to-come) (add-task #'(lambda () (if (and (in-page-p e) (eql turn (in-card e :turn))) (let ((d (read-html text))) (mark-parsed d) (show-frame e d "about:srcdoc") (frame-loaded e))) (one-came))))
+	  ((or (null a) (eql 0 (search "about:" a))) (frame-loaded e)) ((eql 0 (search "javascript:" a)) (frame-loaded e))
+	  (t (more-to-come)
+	     (ask-here-first (list :method "GET" :url a :headers nil :body nil :mode "navigate" :credentials "include")
+			     #'(lambda (f) (if (and (in-page-p e) (eql turn (in-card e :turn))) (progn (if (stringp f) nil (let ((d (page-from f))) (mark-parsed d) (show-frame e d (getf f :url)))) (frame-loaded e))) (one-came)))))))
+(defun page-from (f)				;a document of what came
+  (let* ((type (small (or (cdr (assoc "content-type" (getf f :headers) :test #'string-equal)) "text/html"))) (body (or (getf f :body) (new-bytes 0))) (c (search "charset=" type)) (charset (if c (string-trim "\"' " (subseq type (+ c 8) (position #\; type :start c))) nil)) (plain (string-trim " " (subseq type 0 (position #\; type)))))
+    (cond ((string= plain "text/html") (read-html body :encoding charset)) ((or (search "xml" plain)) (let ((d (read-xml (values (decode body (or charset "utf-8")))))) (setf (in-card d :content-type) plain) d))
+	  (t (let ((d (blank-page)) (p (make-element "pre"))) (setf (in-card d :content-type) plain) (if (eql 0 (search "text/" plain)) (progn (append-node (make-text (values (decode body (or charset "utf-8")))) p) (append-node p (document-body d)))) d)))))
+(defun trusted-frame (e) (let* ((w (in-card e :frame)) (d (if w (getf (window-more w) :document) nil)) (a (if d (document-address d) nil))) (if (and d (or (eql 0 (search "about:" a)) (equal (web-address:address-origin (web-address:parse-address a)) (own-origin)))) d nil)))
+(define-mixed ("HTMLIFrameElement" "HTMLFrameElement" "HTMLObjectElement") (:get "contentDocument" (e) (trusted-frame e)) (:get "contentWindow" (e) (in-card e :frame)))
+(define-mixed ("HTMLIFrameElement" "HTMLObjectElement") (:op "getSVGDocument" (e) (trusted-frame e)))
+(defun frames-of (w) (let ((d (or (getf (window-more w) :document) (realm-document (this-realm))))) (remove nil (mapcar #'(lambda (e) (in-card e :frame)) (elements-below d #'(lambda (e) (and (html-element-p e) (tag= e :iframe :frame))))))))

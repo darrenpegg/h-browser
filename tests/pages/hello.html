@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Hello from h-browser</title><style>
+body{font:17px/1.5 sans-serif;margin:0;color:#223} header{background:linear-gradient(90deg,#24527a,#4a8f7b);color:#fff;padding:26px 36px} h1{margin:0;font-size:34px} header p{margin:6px 0 0}
+main{padding:22px 36px} .row{display:grid;grid-template-columns:repeat(3,1fr);gap:18px} .card{border:1px solid #cdd6df;border-radius:10px;padding:14px 18px;background:#f7f9fb} .card h2{margin:0 0 6px;font-size:19px;color:#24527a} .card p{margin:0}
+table{border-collapse:collapse;margin:22px 0} td,th{border:1px solid #cdd6df;padding:5px 14px;text-align:left} th{background:#eef3f7} button{font-size:16px;padding:6px 16px}
+</style></head><body><header><h1>Hello from h-browser</h1><p>A web browser written in Common Lisp, running in Heartwood.</p></header>
+<main><div class="row"><div class="card"><h2>Reads</h2><p>HTML as the standard has it, broken pages too.</p></div><div class="card"><h2>Lays out</h2><p>Blocks, floats, tables, flexible boxes and grids.</p></div><div class="card"><h2>Runs scripts</h2><p>If you allow it: none run at first.</p></div></div>
+<table><tr><th>Language</th><th>Hello</th></tr><tr><td>French</td><td>Bonjour le monde</td></tr><tr><td>Japanese</td><td lang="ja">こんにちは世界</td></tr><tr><td>Arabic</td><td dir="rtl" lang="ar">مرحبا بالعالم</td></tr></table>
+<p>More in <a href="one.html">another page</a>. <button id="b">Pressed 0 times</button></p></main><script>let n=0; b.onclick=()=>{ b.textContent=`Pressed ${++n} times`; }; b.click(); b.click(); b.click()</script></body></html>

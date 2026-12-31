@@ -1,0 +1,14 @@
+<!doctype html><html lang="fr"><title>Le pont de la ville</title>
+<nav><a href="one.html">Accueil</a> <a href="two.html">Nous joindre</a></nav>
+<h1>Le pont de la ville</h1>
+<p id=p>Le <a id=a href="one.html">vieux pont</a> est <b>le plus long</b> de la région, et il a été construit par les habitants.<sup>[1]</sup></p>
+<ul><li>Il est ouvert <ul><li>pendant toute la journée</li></ul> sauf en hiver</li></ul>
+<p>Pour le voir, tapez <code>ouvrir pont</code> dans la fenêtre.</p>
+<p class=notranslate>Ceci reste.</p>
+<form><input id=i placeholder="Votre nom"><input type=submit value="Envoyer"></form>
+<div id=more></div>
+<script>
+const was = p.innerHTML;
+setTimeout(() => { more.innerHTML = '<p>Une phrase qui est venue plus tard dans la page.</p>'; }, 50);
+function report() { return p.innerHTML === was && i.placeholder; }
+</script></html>

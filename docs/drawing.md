@@ -1,0 +1,36 @@
+---
+title: Style, layout and paint
+about: From a tree of nodes to a list of what to draw - the three layers, what they hand on, and what they don't know yet.
+kind: guide
+order: 4
+files: system/style/package.lisp system/layout/package.lisp system/layout/kept.lisp system/paint/package.lisp system/paint/marks.lisp system/paint/canvas.lisp system/paint/screen.lisp system/paint/changes.lisp
+---
+
+# Style, layout and paint
+
+All three are plain Common Lisp but for `screen.lisp`, which draws on Heartwood's screen.
+
+- **Style** (`WEB-STYLE`): `sheets-of` finds a document's sheets, `make-styler` puts them together for a width and height, `style-document` gives each element its computed values, and `style-value` reads one.
+- **Layout** (`WEB-LAYOUT`): `lay-out-page` gives a page: boxes with places, and lines of text in pieces. Blocks, floats, tables, flexible boxes, grids and positioned boxes. It asks its user for fonts and pictures' sizes by `*find-font*` and `*picture-size*`.
+- **Paint** (`WEB-PAINT`): `paint-page` gives a list of marks in the order they're drawn, and the spots a pointer can meet: links and named places. The marks are drawn either by `canvas.lisp`, into octets, which is what the tests compare, or by `screen.lisp`, on the graphics card.
+
+## When a page changes
+
+A page with scripts changes all the time, a little at a time. Each layer does again only what the change reaches, and falls back to doing all of it when it can't tell.
+
+- **Style:** the styler knows what its rules ask for: classes, IDs, attributes, places among siblings, `:has()`. `effect` says whose style a change can touch, and `style-again` styles those. It also remembers what a selector's earlier parts answered for each element (`*answers*`), so after a change it asks them again and goes on only where an answer is another. A new style sheet styles the whole page anew.
+- **Layout:** `kept.lisp` lets `lay-out-page` take over the boxes of elements in which nothing has changed, with the places in them, when it's given the same `stamp` again. The window, the fonts and the answers about pictures must be the same; the page layer makes a new stamp when they aren't. Whatever changes an element calls `forget-box`.
+- **Paint:** `changes.lisp` compares a new list of marks with the last one and gives the boxes that differ, up to eight. The window draws those alone, or everything when they cover more than 60% of it.
+
+Several pages are worked on at the same time, each by a process of its own, and a page's first look is a process besides. So nothing that a layer writes while it works may be a global: it's bound by the call, or kept in the page's own objects.
+
+## Tests
+
+`tests/again.lisp`, run by `tests/run.sh`, changes pages by chance and compares what's done in part with what the whole gives: styles, boxes, and the dots drawn. It also styles several pages side by side.
+
+
+`sh tests/looks.sh` lays out and paints the web platform's picture tests, each beside the page it must look like. `tests/looks.txt` holds those that are right; one that's lost is told.
+
+## Not known yet
+
+Vertical writing, subgrids and masonry, transforms other than moves, masks (what has one isn't painted), SVG, filters, blending, animations, container queries, `position: sticky`, `::first-line`.

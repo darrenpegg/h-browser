@@ -1,0 +1,32 @@
+;;; A machine that keeps one waiting: pages are given at once, and anything else is never answered. Some say how often they've been asked for, in their titles, and what cookies came. For window.sh, by SBCL: PORT-FILE is told its port. /held says how many still wait for it. Ours.
+(require :sb-bsd-sockets)
+(defvar *held* nil)
+(defun page (path)
+  (cond ((search "/slow" path) "<!doctype html><title>Slow</title><link rel=stylesheet href=never.css><h1>It's slow</h1><p><a href=/quick>quick</a></p><img src=a.png width=40 height=40><img src=b.png><img src=c.png><img src=d.png><img src=e.png><img src=f.png><img src=g.png><img src=h.png>")
+	((search "/pictures" path) "<!doctype html><title>Pictures</title><h1>Pictures</h1><img src=a.png width=40 height=40><img src=b.png><img src=c.png><img src=d.png><img src=e.png><img src=f.png><img src=g.png><img src=h.png>")
+	((search "/quick" path) "<!doctype html><title>Quick</title><h1>Quick</h1>")
+	(t nil)))
+(defvar *times* 0)
+(defun lines-text (first headers text) (format nil "HTTP/1.1 ~A~C~%~{~A~C~%~}Content-Length: ~D~C~%~C~%~A" first #\Return (loop for h in headers collect h collect #\Return) (length text) #\Return #\Return text))
+(defun titled (text) (format nil "<!doctype html><title>~A</title><h1>x</h1>" text))
+(defun counted-page (path headers)			;HEADERS: lines, as they came. NIL, if it's no such page
+  (flet ((told (name) (let ((l (find-if #'(lambda (h) (and (> (length h) (length name)) (string-equal name h :end2 (length name)))) headers))) (if l (string-trim " " (subseq l (1+ (length name)))) nil))))
+    (cond ((search "/kept" path) (lines-text "200 OK" '("Content-Type: text/html" "Cache-Control: max-age=60") (titled (format nil "Kept ~D" (incf *times*)))))
+	  ((search "/tagged" path) (incf *times*) (if (told "If-None-Match") (lines-text "304 Not Modified" '("X: y") "") (lines-text "200 OK" '("Content-Type: text/html" "ETag: \"v\"" "Cache-Control: no-cache") (titled (format nil "Tagged ~D" *times*)))))
+	  ((search "/times" path) (lines-text "200 OK" '("Content-Type: text/html") (titled (format nil "Times ~D" *times*))))
+	  ((search "/sets" path) (lines-text "302 Found" '("Set-Cookie: a=1; Max-Age=1000" "Set-Cookie: b=2" "Location: /tells") ""))
+	  ((search "/tells" path) (lines-text "200 OK" '("Content-Type: text/html" "Cache-Control: no-store") (titled (format nil "Cookies ~A" (or (told "Cookie") "none")))))
+	  (t nil))))
+(defun serve (port-file)
+  (let ((s (make-instance 'sb-bsd-sockets:inet-socket :type :stream :protocol :tcp)))
+    (sb-bsd-sockets:socket-bind s #(127 0 0 1) 0) (sb-bsd-sockets:socket-listen s 50)
+    (with-open-file (o port-file :direction :output) (format o "~D" (nth-value 1 (sb-bsd-sockets:socket-name s))))
+    (loop
+      (let* ((c (sb-bsd-sockets:socket-accept s)) (in (sb-bsd-sockets:socket-make-stream c :input t :output t :element-type :default :external-format :latin-1 :timeout 2)))
+	(handler-case
+	  (let* ((first (read-line in)) (path (subseq first 4 (position #\Space first :start 4))) (text (page path)) (headers (loop for h = (string-right-trim '(#\Return) (read-line in)) until (string= h "") collect h)) (own (counted-page path headers)))
+	    (if own (progn (write-string own in) (finish-output in) (close in))
+	    (if text
+	      (progn (format in "HTTP/1.1 200 OK~C~%Content-Type: text/html~C~%Content-Length: ~D~C~%~C~%~A" #\Return #\Return (length text) #\Return #\Return text) (finish-output in) (close in))
+	      (push in *held*))))
+	  (error () (ignore-errors (close in :abort t))))))))

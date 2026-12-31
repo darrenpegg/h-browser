@@ -1,0 +1,14 @@
+<!doctype html><title>Scripts</title>
+<style>body{margin:0} #a{width:200px;height:40px;background:#cde} #a:hover{background:#fc8} #box{width:300px;height:100px;overflow:auto;background:#eee} #inner{height:400px} #far{margin-top:1500px}</style>
+<div id=a>Click me</div><input id=i><select id=s><option>one<option>two</select><input type=checkbox id=c>
+<div id=box><div id=inner>inside</div></div><p><a id=here href="#far">down</a> <a id=other href="simple.html">another</a></p><form id=f action="scripts.html"><input name=q id=q><button id=go>Go</button></form>
+<div id=far>Far</div>
+<script>
+let said = [];
+document.title = 'Scripts ' + location.search;
+a.addEventListener('click', e => { said.push('click ' + e.clientX + ',' + e.clientY); a.textContent = 'Clicked'; document.title = 'Clicked'; });
+i.addEventListener('keydown', e => said.push('key ' + e.key)); i.addEventListener('input', e => said.push('input ' + i.value));
+addEventListener('scroll', () => said.push('scroll')); c.onchange = () => said.push('checked ' + c.checked);
+f.onsubmit = e => said.push('submit ' + q.value);
+function report() { return said.join('; '); }
+</script>

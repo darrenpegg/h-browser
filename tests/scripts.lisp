@@ -1,0 +1,47 @@
+;;; -*- Mode: Lisp; Package: WEB-OBJECTS -*-
+;;; Runs the pages of web-platform-tests that test themselves by testharness.js. There's no network and no window: a page's files come from suites/wpt, and time only passes when there's nothing else to do.
+;;; (run-list "names") runs those a file names, a line each, and prints RESULT, right, all, and the name of each; (run-page "dom/x.html" t) prints what went wrong in one. Ours.
+(in-package "WEB-OBJECTS")
+(defvar *suite* (concatenate 'string cl-user::*here* "suites/wpt"))
+(defvar *time* 0) (defvar *site* "http://web-platform.test:8000") (defvar *until* 0) (defvar *seconds* 15) (defvar *console* nil) (defvar *cookie* "")
+(defun seconds () (/ (get-internal-real-time) internal-time-units-per-second))
+(defun octets-at (name) #+sbcl (if (and (probe-file (sb-ext:parse-native-namestring name)) (pathname-name (probe-file (sb-ext:parse-native-namestring name)))) (with-open-file (s (sb-ext:parse-native-namestring name) :element-type '(unsigned-byte 8)) (let ((v (make-array (file-length s) :element-type '(unsigned-byte 8)))) (read-sequence v s) v)) nil) #-sbcl (handler-case (kernel::read-file-octets name) (error () nil)))
+(defun ends-with (s e) (and (>= (length s) (length e)) (string= e s :start2 (- (length s) (length e)))))
+(defun put-in-place (s from to) (let ((i (search from s))) (if i (concatenate 'string (subseq s 0 i) to (put-in-place (subseq s (+ i (length from))) from to)) s)))
+(defun substituted (s) (dolist (x '(("{{host}}" "web-platform.test") ("{{ports[http][0]}}" "8000") ("{{ports[http][1]}}" "8001") ("{{ports[https][0]}}" "8443") ("{{domains[www]}}" "www.web-platform.test") ("{{domains[www1]}}" "www1.web-platform.test") ("{{location[server]}}" "http://web-platform.test:8000") ("{{location[scheme]}}" "http") ("{{location[port]}}" "8000")) s) (setq s (put-in-place s (first x) (second x)))))
+(defvar *report* "add_completion_callback(function (tests, status) { let l = [String(status.status), status.message || '']; for (let t of tests) l.push(t.name, String(t.status), t.message || ''); __report(...l); }); setup({ output: false });")
+(defun file-of (address)			;text's octets, and where it is; NIL if it isn't there
+  (let* ((a (ignore-errors (web-address:parse-address address))) (path (if a (web-address:percent-decode (web-address:address-path a)) nil)))
+    (cond ((null path) nil) ((not (search "web-platform.test" (or (web-address:address-host a) ""))) nil) ((string= path "/resources/testharnessreport.js") (values (utf-8 *report*) path)) ((search ".." path) nil)
+	  (t (let ((v (octets-at (concatenate 'string *suite* path)))) (if (and v (search ".sub." path)) (setq v (utf-8 (substituted (from-utf-8 v))))) (values v path))))))
+(defun type-of-file (path) (cond ((ends-with path ".js") "text/javascript") ((ends-with path ".html") "text/html") ((ends-with path ".css") "text/css") ((ends-with path ".json") "application/json") ((or (ends-with path ".xml") nil) "text/xml") ((ends-with path ".svg") "image/svg+xml") ((ends-with path ".xhtml") "application/xhtml+xml") ((ends-with path ".txt") "text/plain") (t "application/octet-stream")))
+(defun answer-for (l)
+  (let ((address (getf l :url)))
+    (cond ((eql 0 (search "data:" address)) (let* ((i (position #\, address)) (head (subseq address 5 i)) (v (web-address:percent-decode (subseq address (1+ (or i 4)))))) (list :status 200 :text "OK" :headers (list (cons "content-type" (if (string= head "") "text/plain;charset=US-ASCII" head))) :body (if (ends-with head ";base64") (or (from-base64 v) (new-bytes 0)) (utf-8 v)) :url address)))
+	  ((search "encoding.py?label=" address) (list :status 200 :text "OK" :headers (list (cons "content-type" "text/html")) :body (utf-8 (format nil "<!doctype html><meta charset=\"~A\">" (web-address:percent-decode (subseq address (+ 6 (search "label=" address)))))) :url address))
+	  (t (multiple-value-bind (v path) (file-of address) (cond ((null path) "It isn't there") ((or (null v) (ends-with path ".py")) (list :status 404 :text "Not Found" :headers (list (cons "content-type" "text/plain")) :body (utf-8 "not here") :url address)) (t (list :status 200 :text "OK" :headers (list (cons "content-type" (type-of-file path)) (cons "content-length" (princ-to-string (length v)))) :body (if (string= (getf l :method) "HEAD") (new-bytes 0) v) :url address))))))))
+(defun page-text (name)				;an .any.js or .window.js has its page made for it
+  (let ((v (octets-at (format nil "~A/~A" *suite* name))))
+    (cond ((null v) nil) ((not (ends-with name ".js")) (let ((s (from-utf-8 v))) (if (search ".sub." name) (substituted s) s)))
+	  (t (format nil "<!doctype html><meta charset=utf-8><script>self.GLOBAL = { isWindow: function() { return true; }, isWorker: function() { return false; }, isShadowRealm: function() { return false; } };</script><script src=/resources/testharness.js></script><script src=/resources/testharnessreport.js></script>~{<script src=\"~A\"></script>~}<div id=log></div><script src=\"/~A\"></script>" (let ((s (from-utf-8 v)) (l nil) (i 0)) (loop (let ((p (search "// META: script=" s :start2 i))) (if (null p) (return (nreverse l))) (let ((e (or (position #\Newline s :start p) (length s)))) (push (string-trim '(#\Space #\Return) (subseq s (+ p 16) e)) l) (setq i e))))) name)))))
+(defun run-page (name &optional tell)		;right, all
+  (let* ((text (page-text name)) (address (format nil "~A/~A" *site* (if (ends-with name ".js") (concatenate 'string (subseq name 0 (- (length name) 3)) ".html") name))) (results nil) (r nil) (trouble nil) (*kept* nil))
+    (declare (special *kept*)) (setq *time* 0 *until* (+ (seconds) *seconds*) *cookie* "")
+    (if (null text) (progn (format t "~A isn't there~%" name) (return-from run-page (values 0 0))))
+    (labels ((got (l) (let ((l (mapcar #'(lambda (v) (lisp-text v)) l))) (setq trouble (if (string= (first l) "0") nil (second l))) (setq l (cddr l)) (loop (if (null l) (return)) (push (list (pop l) (pop l) (pop l)) results)) (setq results (nreverse results))))
+	     (load-now (a) (let ((v (file-of a))) (if v (from-utf-8 v) nil))))
+      (handler-case
+	  (progn
+	    (setq r (make-realm :stop #'(lambda () (if (> (seconds) *until*) (error "It takes too long")))
+				:host (list :now #'(lambda () *time*) :wall-clock #'(lambda () (+ 1767200000000 *time*)) :address #'(lambda () address) :address-is #'(lambda (a replace) (declare (ignore replace)) (setq address a)) :console #'(lambda (kind s) (if (or tell *console*) (format t "  ~A: ~A~%" kind (subseq s 0 (min 300 (length s)))))) :load-now #'load-now :load #'(lambda (a then) (add-task #'(lambda () (funcall then (load-now a)))))
+					    :ask #'(lambda (l then) (add-task #'(lambda () (funcall then (answer-for l)))) #'(lambda () nil)) :random #'(lambda (n) (let ((v (new-bytes n))) (dotimes (i n v) (setf (aref v i) (random 256))))) :cookies #'(lambda () *cookie*) :size #'(lambda () '(800 600 1)))))
+	    (js:with-engine ((realm-engine r)) (put-method (js:our :global) "__report" #'(lambda (fn this &rest l) (declare (ignore fn this)) (got (all-given l)) :undefined) 0) (js::new-epoch))
+	    (if (or (ends-with name ".xhtml") (ends-with name ".xml") (ends-with name ".xht") (ends-with name ".svg")) (show-document r (js:with-engine ((realm-engine r)) (read-xml text)) (cond ((ends-with name ".xml") "text/xml") ((ends-with name ".svg") "image/svg+xml") (t "application/xhtml+xml"))) (progn (begin-page r) (feed-page r text) (end-page r)))
+	    (loop (if (or results trouble) (return)) (if (> (seconds) *until*) (error "It takes too long")) (run-tasks r) (run-timers r) (if (or results (realm-tasks r)) nil (let ((n (next-timer r))) (if n (setq *time* (max n *time*)) (return))))))
+	(error (c) (setq trouble (princ-to-string c))))
+      (let ((n (count "0" results :key #'second :test #'string=)))
+	(if tell (progn (format t "~A: ~D of ~D~@[  ~A~]~%" name n (length results) trouble) (dolist (x results) (if (string= (second x) "0") nil (format t "  ~[~;WRONG~;LATE~;NOT RUN~;NOT MET~] ~A~%      ~A~%" (parse-integer (second x)) (one-line (first x)) (one-line (third x)))))))
+	(values n (length results) trouble results)))))
+(defun one-line (s) (substitute #\Space #\Newline (subseq s 0 (min 230 (length s)))))
+(defun run-list (file &optional (part 0) (parts 1))
+  (with-open-file (s file) (let ((i 0)) (loop (let ((name (read-line s nil nil))) (if (null name) (return)) (if (= (mod i parts) part) (multiple-value-bind (n all trouble results) (run-page name) (format t "RESULT ~4D ~4D ~A~@[ | ~A~]~%" n all name (if trouble (one-line trouble) nil)) (dolist (x results) (if (string= (second x) "0") nil (format t "WHY ~A~%" (one-line (third x))))) (finish-output))) (incf i))))))

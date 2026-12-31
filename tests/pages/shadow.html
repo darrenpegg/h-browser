@@ -1,0 +1,12 @@
+<!doctype html><title>Shadow</title><style>p { color: red }</style>
+<div id=h><b slot=a>light</b></div>
+<script>
+// what kept React from running, and a tree of an element's own; each answer is one word in the title
+const said = [], r = h.attachShadow({mode: 'open'}), style = (e, p) => getComputedStyle(e)[p];
+r.innerHTML = '<style>:host { display: block; padding-top: 7px } p { color: rgb(0, 128, 0) } ::slotted(b) { padding-left: 5px } button { width: 90px; height: 30px }</style><p>shade <slot name=a></slot></p><button id=k>k</button>';
+said.push(style(h, 'paddingTop'), style(r.querySelector('p'), 'color') === 'rgb(0, 128, 0)', style(h.firstElementChild, 'paddingLeft'));
+history.replaceState(null, '', '?x=1'); said.push([...new URLSearchParams('a=1&b=2')].length);
+said.push(new Intl.DateTimeFormat('fr', {weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Montreal'}).format(new Date(Date.UTC(2026, 0, 6, 3))));
+h.addEventListener('click', e => { document.title = 'Clicked ' + e.target.id + ' ' + e.composedPath()[0].id; });
+const c = new MessageChannel(); c.port1.onmessage = async e => { said.push(e.data, (await new Response('{"a":8}').json()).a); document.title = said.join(' '); }; c.port2.postMessage('told');
+</script>

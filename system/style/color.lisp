@@ -1,0 +1,88 @@
+;;; -*- Mode: Lisp; Package: WEB-STYLE -*-
+;;; Colors in every way that a sheet can write them, and what they are on a screen. Written from CSS Color, level 4 (W3C's draft), with its numbers for each space. Ours.
+(in-package "WEB-STYLE")
+
+(defstruct (color (:copier nil) (:constructor new-color (space a b c alpha))) space a b c alpha)	;A B C: numbers, or NIL for "none". Those of :RGB from 0 to 255
+(know :rgb :rgba :hsl :hsla :hwb :lab :lch :oklab :oklch :color :device-cmyk :light-dark :transparent :currentcolor :srgb :srgb-linear :display-p3 :display-p3-linear :a98-rgb :prophoto-rgb :rec2020 :xyz :xyz-d50 :xyz-d65)
+(defvar *dark* nil)				;true: the dark one of light-dark(), and @media (prefers-color-scheme: dark)
+
+(defun hex-color (s)
+  (let* ((n (length s)) (v (if (and (member n '(3 4 6 8)) (every #'(lambda (c) (and (< (char-code c) 128) (digit-char-p c 16))) s)) (parse-integer s :radix 16) nil)))
+    (cond ((null v) nil) ((<= n 4) (let ((v (if (= n 3) (+ (* v 16) 15) v))) (flet ((of (k) (* 17 (ldb (byte 4 k) v)))) (new-color :rgb (of 12) (of 8) (of 4) (/ (of 0) 255.0)))))
+	  (t (let ((v (if (= n 6) (+ (* v 256) 255) v))) (flet ((of (k) (ldb (byte 8 k) v))) (new-color :rgb (of 24) (of 16) (of 8) (/ (of 0) 255.0))))))))
+(defun channel (p of &optional angle)		;a number, a part of OF, or for a hue an angle: two values, the second NIL if it's wrong
+  (cond ((and (eq (part-kind p) :ident) (eq (part-word p) :none)) (values nil :none)) ((eq (part-kind p) :percentage) (if angle (values nil nil) (values (* (part-number p) 0.01 of) :percent)))
+	(t (let ((n (a-number p))) (if n (values n :number) (let ((a (if angle (an-angle p) nil))) (if a (values a :number) (let ((x (if (and (not angle) (eq (part-kind p) :function)) (multiple-value-bind (v k) (read-function p) (if (and (eq k :percentage) (amount-p v)) (cdr v) nil)) nil))) (if x (values (* x 0.01 of) :percent) (values nil nil))))))))))
+(defun alpha-of (p) (multiple-value-bind (x ok) (channel p 1) (if ok (values (if x (max 0 (min 1 x)) nil) t) (values nil nil))))
+(defun divided-channels (l)			;the parts of a color's function: channels, alpha, and T if commas are between
+  (let ((c (commas l)))
+    (if (cdr c) (let ((c (mapcar #'trimmed c))) (if (every #'(lambda (x) (and x (null (cdr x)))) c) (let ((c (mapcar #'car c))) (values (if (= (length c) 4) (subseq c 0 3) c) (if (= (length c) 4) (fourth c) nil) t)) nil))
+      (let* ((l (no-spaces l)) (at (position-if #'(lambda (p) (and (eq (part-kind p) :mark) (eql (part-word p) #\/))) l))) (cond ((null at) (values l nil nil)) ((= (length l) (+ at 2)) (values (subseq l 0 at) (elt l (1+ at)) nil)) (t nil))))))
+(defun turned (h) (let ((x (if (integerp h) (mod h 360) (- h (* 360 (floor h 360)))))) x))
+(defun a-color (p)
+  "The color that one value is: a COLOR, :CURRENT for currentcolor, or NIL."
+  (case (part-kind p)
+    (:hash (hex-color (part-text p)))
+    (:ident (case (part-word p) (:transparent (new-color :rgb 0 0 0 0)) (:currentcolor :current) (t (let ((v (if (part-word p) (gethash (part-word p) *color-names*) nil))) (if v (new-color :rgb (ldb (byte 8 16) v) (ldb (byte 8 8) v) (ldb (byte 8 0) v) 1) (system-color p))))))
+    (:function
+      (let ((f (part-word p)) (l (part-content p)))
+	(if (eq f :light-dark) (let ((two (mapcar #'(lambda (x) (let ((x (trimmed x))) (if (and x (null (cdr x))) (a-color (car x)) nil))) (commas l)))) (return-from a-color (if (and (= (length two) 2) (first two) (second two)) (if *dark* (second two) (first two)) nil))))
+	(if (not (member f '(:rgb :rgba :hsl :hsla :hwb :lab :lch :oklab :oklch :color :device-cmyk))) (return-from a-color nil))
+	(let ((space nil))
+	  (if (eq f :color) (let ((l2 (trimmed l))) (setq space (if (and l2 (eq (part-kind (car l2)) :ident)) (part-word (car l2)) nil) l (cdr l2)) (if (not (member space '(:srgb :srgb-linear :display-p3 :display-p3-linear :a98-rgb :prophoto-rgb :rec2020 :xyz :xyz-d50 :xyz-d65))) (return-from a-color nil))))
+	  (multiple-value-bind (c alpha old) (divided-channels l)
+	    (if (and (eq f :device-cmyk) old (or (null alpha) (not (every #'a-number c)) (not (a-number alpha)))) (return-from a-color nil))
+	    (if (eq f :device-cmyk) (let ((c (if old (append c (list alpha)) c)) (alpha (if old nil alpha))) (return-from a-color (cmyk c alpha))))
+	    (if (/= (length c) 3) (return-from a-color nil))
+	    (let ((a 1) (v nil) (ways nil))
+	      (if alpha (multiple-value-bind (x ok) (alpha-of alpha) (if (or (not ok) (and old (null x))) (return-from a-color nil)) (setq a x)))
+	      (flet ((take (&rest of) (mapc #'(lambda (p o) (multiple-value-bind (x way) (channel p (if (eq o :hue) 1 o) (eq o :hue)) (if (null way) (return-from a-color nil)) (push x v) (push way ways))) c of) (setq v (nreverse v) ways (nreverse ways))))
+		(ecase f ((:rgb :rgba) (take 255 255 255)) ((:hsl :hsla :hwb) (take :hue 100 100)) (:lab (take 100 125 125)) (:lch (take 100 150 :hue)) (:oklab (take 1 0.4 0.4)) (:oklch (take 1 0.4 :hue)) (:color (take 1 1 1))))
+	      (if old (if (or (member f '(:hwb :lab :lch :oklab :oklch :color)) (member :none ways) (if (member f '(:rgb :rgba)) (/= 1 (length (remove-duplicates ways))) (not (and (eq (second ways) :percent) (eq (third ways) :percent))))) (return-from a-color nil)))
+	      (flet ((held (x) (if x (max 0 (min 255 x)) nil)) (part (x) (if x (max 0 (min 100 x)) nil)))
+		(case f ((:rgb :rgba) (new-color :rgb (held (first v)) (held (second v)) (held (third v)) a)) ((:hsl :hsla) (new-color :hsl (first v) (part (second v)) (third v) a)) (:hwb (new-color :hwb (first v) (part (second v)) (part (third v)) a)) (:color (new-color (if (eq space :xyz) :xyz-d65 space) (first v) (second v) (third v) a)) (t (new-color f (first v) (second v) (third v) a)))))))))
+    (t nil)))
+(defun cmyk (c alpha)				;as if inks were plain
+  (if (/= (length c) 4) (return-from cmyk nil))
+  (let ((v (mapcar #'(lambda (p) (multiple-value-bind (x ok) (channel p 1) (if ok (max 0 (min 1 (or x 0))) (return-from cmyk nil)))) c)) (a (if alpha (multiple-value-bind (x ok) (alpha-of alpha) (if ok x (return-from cmyk nil))) 1)))
+    (let ((k (fourth v))) (flet ((of (x) (- 1 (min 1 (+ (* x (- 1 k)) k))))) (new-color :srgb (of (first v)) (of (second v)) (of (third v)) a)))))
+(know :canvas :canvastext :linktext :visitedtext :activetext :buttonface :buttontext :buttonborder :field :fieldtext :highlight :highlighttext :mark :marktext :graytext :selecteditem :selecteditemtext :accentcolor :accentcolortext :window :windowtext :windowframe :threedface :menu :menutext :infobackground :infotext)
+(defun system-color (p)
+  (let ((v (case (part-word p) ((:canvas :window) (if *dark* #x121212 #xffffff)) ((:canvastext :windowtext :windowframe) (if *dark* #xffffff #x000000)) (:linktext (if *dark* #x9e9eff #x0000ee)) (:visitedtext (if *dark* #xd0adf0 #x551a8b)) (:activetext (if *dark* #xff9e9e #xff0000))
+	     ((:buttonface :threedface :menu) (if *dark* #x6b6b6b #xefefef)) ((:buttontext :fieldtext :menutext) (if *dark* #xffffff #x000000)) (:buttonborder (if *dark* #x858585 #x767676)) (:field (if *dark* #x3b3b3b #xffffff)) ((:highlight :selecteditem :accentcolor) #x3367d1) ((:highlighttext :selecteditemtext :accentcolortext) #xffffff) (:mark #xffff00) (:marktext #x000000) (:graytext #x808080) (:infobackground #xfbfcc5) (:infotext #x000000) (t nil))))
+    (if v (new-color :rgb (ldb (byte 8 16) v) (ldb (byte 8 8) v) (ldb (byte 8 0) v) 1) nil)))
+(defun parse-color (text) "The color that TEXT is: a COLOR, :CURRENT, or NIL if it's none." (let ((l (trimmed (parse-values text)))) (if (and l (null (cdr l))) (a-color (car l)) nil)))
+
+;;;; What a screen shows: red, green and blue from 0 to 1
+(defun times (m a b c) (flet ((row (k) (+ (* (elt m k) a) (* (elt m (+ k 1)) b) (* (elt m (+ k 2)) c)))) (values (row 0) (row 3) (row 6))))
+(defun raised (x p) (cond ((zerop x) 0) ((minusp x) (- (raised (- x) p))) (t (expt (float x 1.0f0) p))))
+(defun to-light (x) (cond ((minusp x) (- (to-light (- x)))) ((<= x 0.04045) (/ x 12.92)) (t (raised (/ (+ x 0.055) 1.055) 2.4))))
+(defun from-light (x) (cond ((minusp x) (- (from-light (- x)))) ((<= x 0.0031308) (* x 12.92)) (t (- (* 1.055 (raised x (/ 1 2.4))) 0.055))))
+(defvar *xyz-to-srgb* '#(3.2409699 -1.5373832 -0.49861076 -0.96924365 1.8759675 0.04155506 0.05563008 -0.20397696 1.0569715))
+(defvar *d50-to-d65* '#(0.95547342 -0.023098455 0.063259243 -0.02836971 1.0099954 0.021041441 0.012314015 -0.020507649 1.3303659))
+(defvar *to-xyz* '((:display-p3 . #(0.4865709 0.2656677 0.1982173 0.2289746 0.6917385 0.0792869 0.0 0.0451134 1.0439444)) (:a98-rgb . #(0.5766690 0.1855582 0.1882286 0.2973450 0.6273636 0.0752915 0.0270314 0.0706889 0.9913375)) (:rec2020 . #(0.6369580 0.1446169 0.1688810 0.2627002 0.6779981 0.0593017 0.0 0.0280727 1.0609851)) (:prophoto-rgb . #(0.79776664 0.1351813 0.03134773 0.28807483 0.71183523 0.00008993694 0.0 0.0 0.8251046))))
+(defun xyz-color (x y z d50) (multiple-value-bind (x y z) (if d50 (times *d50-to-d65* x y z) (values x y z)) (multiple-value-bind (r g b) (times *xyz-to-srgb* x y z) (values (from-light r) (from-light g) (from-light b)))))
+(defun lab-color (l a b)
+  (let* ((l (max 0 (min 100 l))) (y (/ (+ l 16) 116.0)) (x (+ y (/ a 500.0))) (z (- y (/ b 200.0)))) (flet ((of (f) (let ((c (* f f f))) (if (> c 0.008856452) c (/ (- (* 116 f) 16) 903.2963))))) (xyz-color (* 0.9642956 (of x)) (if (> l 8) (* y y y) (/ l 903.2963)) (* 0.8251046 (of z)) t))))
+(defun oklab-color (l a b)
+  (let ((l (max 0 (min 1 l))))
+    (multiple-value-bind (x y z) (times '#(1.0 0.39633778 0.21580376 1.0 -0.10556135 -0.06385417 1.0 -0.08948418 -1.2914855) l a b)
+      (multiple-value-bind (x y z) (times '#(1.22687988 -0.55781499 0.28139105 -0.04057575 1.1122868 -0.07171106 -0.07637294 -0.42149333 1.58692402) (* x x x) (* y y y) (* z z z)) (xyz-color x y z nil)))))
+(defun hue-color (h s l)			;as from 0 to 1
+  (let* ((s (* s 0.01)) (l (* l 0.01)) (a (* s (min l (- 1 l))))) (flet ((of (n) (let ((k (let ((x (+ n (/ (turned h) 30.0)))) (if (>= x 12) (- x 12) x)))) (- l (* a (max -1 (min (- k 3) (- 9 k) 1))))))) (values (of 0) (of 8) (of 4)))))
+(defun color-parts (c)
+  "The red, green and blue of a COLOR as numbers from 0 to 1, or outside that if no screen has it, and its alpha."
+  (let ((x (or (color-a c) 0)) (y (or (color-b c) 0)) (z (or (color-c c) 0)) (space (color-space c)))
+    (multiple-value-bind (r g b)
+	(flet ((polar (f x y h) (let ((y (max 0 y)) (h (/ (turned h) 57.29578))) (funcall f x (* y (cos h)) (* y (sin h))))))
+	  (ecase space
+	    (:rgb (values (/ x 255.0) (/ y 255.0) (/ z 255.0))) (:srgb (values x y z)) (:srgb-linear (values (from-light x) (from-light y) (from-light z)))
+	    (:hsl (hue-color x y z)) (:hwb (let ((w (* y 0.01)) (k (* z 0.01))) (if (>= (+ w k) 1) (let ((v (/ w (+ w k)))) (values v v v)) (multiple-value-bind (r g b) (hue-color x 100 50) (let ((m (- 1 w k))) (values (+ (* r m) w) (+ (* g m) w) (+ (* b m) w)))))))
+	    (:lab (lab-color x y z)) (:lch (polar #'lab-color x y z)) (:oklab (oklab-color x y z)) (:oklch (polar #'oklab-color x y z)) (:xyz-d65 (xyz-color x y z nil)) (:xyz-d50 (xyz-color x y z t))
+	    ((:display-p3 :display-p3-linear :a98-rgb :rec2020 :prophoto-rgb)
+	     (flet ((of (x) (ecase space (:display-p3 (to-light x)) (:display-p3-linear x) (:a98-rgb (raised x 2.19921875)) (:rec2020 (raised x 2.4)) (:prophoto-rgb (if (<= (abs x) 0.03125) (/ x 16) (raised x 1.8))))))
+	       (multiple-value-bind (x y z) (times (cdr (assoc (if (eq space :display-p3-linear) :display-p3 space) *to-xyz*)) (of x) (of y) (of z)) (xyz-color x y z (eq space :prophoto-rgb)))))))
+      (values r g b (or (color-alpha c) 0)))))
+(defun color-number (c)
+  "A COLOR as one number for painting: #xRRGGBBAA."
+  (multiple-value-bind (r g b a) (color-parts c) (flet ((of (x) (max 0 (min 255 (floor (+ (* 255 (max 0 (min 1 x))) 0.5)))))) (+ (* 16777216 (of r)) (* 65536 (of g)) (* 256 (of b)) (of a)))))

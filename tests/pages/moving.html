@@ -1,0 +1,13 @@
+<!DOCTYPE html><title>Moving</title>
+<style>body{margin:8px;background:#fafafa}#ball{position:absolute;left:20px;top:60px;width:30px;height:30px;border-radius:15px;background:#c33;box-shadow:3px 3px 6px #555}#bar{height:18px;background:linear-gradient(90deg,#39c,#fc3);border-radius:9px;margin:120px 0 10px}#fix{position:fixed;right:20px;bottom:20px;background:#ffd;border:2px solid #960;padding:4px}p{line-height:1.5}</style>
+<h1 id=h>Moving 0</h1><div id=ball></div><div id=bar style="width:100px"></div>
+<p id=p>Some words that stay, and <b id=w>one</b> that doesn't.</p><div id=fix>fixed</div><div id=more></div>
+<div style="height:3000px;border-left:4px dashed #888;margin-top:20px;background:repeating-linear-gradient(#eef 0 40px,#fff 40px 80px)">far down</div>
+<script>
+let n=0;
+function step(){ n++; const by=x=>document.getElementById(x);
+  switch(n%6){ case 0: by('ball').style.left=20+(n*37)%600+'px'; break; case 1: by('w').textContent='word '+n; break; case 2: by('bar').style.width=100+(n*53)%500+'px'; break;
+    case 3: by('fix').textContent='fixed '+n; break; case 4: by('ball').style.top=60+(n*29)%200+'px'; by('h').style.color=n%4?'#060':'#600'; break; case 5: by('p').style.opacity=n%4?.5:1; break; }
+  document.title='Moving '+n; return n; }
+function busy(ms){ const t=performance.now()+ms; let k=0; while(performance.now()<t) k++; document.title='Done'; return k>0; }
+</script>

@@ -1,0 +1,9 @@
+<!doctype html><title>Watch</title><style>body{margin:0} #a{width:100px;height:40px;padding:5px;border:1px solid} #gap{height:3000px} #b{height:50px}</style>
+<div id=a>A</div><div id=gap></div><div id=b>B</div>
+<script>
+let said = [];
+new ResizeObserver(l => l.forEach(e => said.push(e.target.id + ' ' + e.contentRect.width + 'x' + e.contentRect.height + ' ' + e.borderBoxSize[0].inlineSize))).observe(a);
+let sight = new IntersectionObserver(l => l.forEach(e => said.push(e.target.id + ' ' + e.isIntersecting + ' ' + e.intersectionRatio))); sight.observe(a); sight.observe(b);
+setTimeout(() => a.style.width = '150px', 150);
+function report() { return said.join('; '); }
+</script>

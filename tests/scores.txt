@@ -1,0 +1,53 @@
+changing them                    284 of   284
+addresses                        990 of   990
+queries                           15 of    15
+domains, toascii.json             87 of    87
+domains, IdnaTestV2.json        2675 of  2675
+component values                  39 of    39
+one component value               10 of    10
+declaration_list                  10 of    10
+blocks_contents                   13 of    13
+stylesheet                        16 of    16
+one_declaration                   19 of    19
+one_rule                          14 of    14
+An+B                             128 of   128
+color_keywords_3                 160 of   160
+color_keywords_4                   1 of     1
+color_hexadecimal_3               81 of    81
+color_hexadecimal_4              324 of   324
+color_hsl_3                      256 of   256
+color_hsl_4                      500 of   500
+color_hwb_4                      500 of   500
+color_lab_4                     1500 of  1500
+color_lch_4                     1500 of  1500
+color_oklab_4                   1500 of  1500
+color_oklch_4                   1500 of  1500
+color_function_4                 219 of   219
+inks, and light and dark          13 of    13
+colors on a screen                13 of    13
+calc()                            34 of    34
+cascade                           81 of    81
+values that are right           2392 of  2829
+values that are wrong           1534 of  2049
+tokens                          7046 of  7046
+their errors                    7046 of  7046
+spoiled pages                   3515 of  3515
+tokens, in pieces               7046 of  7046
+their errors, in pieces         7046 of  7046
+trees                           3898 of  3898
+trees, in pieces                3486 of  3486
+trees that scripts change          0 of     6
+encodings                         82 of    82
+decoding                          38 of    38
+selectors and texts              147 of   147
+lines that run both ways          19 of    19
+stores                            54 of    54
+stores for many processes         24 of    24
+cookies                           59 of    59
+what's kept of answers            17 of    17
+sockets                            7 of     7
+changes styled again             480 of   480
+changes, with :has()             240 of   240
+styled side by side               72 of    72
+changes, their places            120 of   120
+changes laid out again           480 of   480
