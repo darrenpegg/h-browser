@@ -48,6 +48,7 @@
       (kernel:change-setting "browser-cookies" "none") (is "none wanted" (ask "tells") "Cookies none") (kernel:change-setting "browser-cookies" "own") (execute-frame-command f '(com-forget-cookies)) (sleep 0.2) (is "forgotten" (ask "tells") "Cookies none")
       (execute-frame-command f '(com-clear-cache)) (sleep 0.2) (is "nothing kept" (ask "kept") "Kept 5"))))
 (defun page-says (s) (let ((l (slot-value s 'shown)) (box (kernel:make-mailbox "what it says"))) (web-page:tell-page l (list :run (format nil "console.log(report())"))) (sleep 0.3) (let ((x (first (web-page::note l :console)))) (declare (ignorable box)) (if x (second x) ""))))
+(defun split-at-semicolons (x) (let ((l nil) (a 0)) (loop (let ((e (search "; " x :start2 a))) (push (subseq x a e) l) (if e (setq a (+ e 2)) (return (nreverse l)))))))
 (defun press-in-page (s id &optional (dx 6) (dy 6))	;at so many pixels from an element's corner
   (let* ((l (slot-value s 'shown)) (e (web-document:select-first (format nil "#~A" id) (web-page:living-document l))) (b (first (gethash e (web-page::find-places (web-page:living-page l))))) (k (view-scale-of s)) (u (clim::port-scale (port s))))
     (if (null b) (is id nil t)
@@ -108,6 +109,8 @@
     (press-in-page s "here") (wait-for "far down" #'(lambda () (> (slot-value s 'y) 500))) (is "it was told" (let ((r (page-says s))) (and (search "scroll" r) t)) t) (is "its address" (and (search "#far" (slot-value f 'now)) t) t)
     (execute-frame-command f '(com-back)) (wait-for "the address before" #'(lambda () (not (search "#far" (slot-value f 'now))))) (clim::scroll-extent s 0 0) (sleep 0.2)
     (press-in-page s "q") (press-key s :|z| #\z) (press-key s :return) (wait-for "the form's sent" #'(lambda () (and (shows-p s) (search "?q=z" (slot-value f 'now)) t))) (wait-for "what it's called now" #'(lambda () (string= (title s) "Scripts ?q=z")))
+    (open-now f (concatenate 'string here "tests/pages/fonts.html")) (dotimes (i 20) (if (search "end" (page-says s)) (return))) (is "fonts of the page's own" (remove "told" (split-at-semicolons (page-says s)) :test #'string=) '("size" "there" "narrower" "second source" "unneeded" "bad" "a script's own" "without it" "end"))
+    (is "what was asked for" (sort (mapcar #'(lambda (a) (subseq a (1+ (position #\/ a :from-end t)))) (web-page::note (slot-value s 'shown) :fonts-asked)) #'string<) '("Oswald.woff2" "missing.woff2"))
     (open-now f (concatenate 'string here "tests/pages/watch.html")) (sleep 0.6) (is "sizes and what's in sight" (page-says s) "a 100x40 112; a true 1; b false 0; a 150x40 162")
     (clim::scroll-extent s 0 1000000) (sleep 0.3) (is "further down" (let ((r (page-says s))) (subseq r (or (search "162; " r) 0))) "162; a false 0; b true 1")
     (setq web-page::*scripts* nil)))

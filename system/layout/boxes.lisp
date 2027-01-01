@@ -16,14 +16,14 @@
 
 ;;;; Fonts
 (defstruct (font (:copier nil)) handle (size 16.0) (ascent 0 :type fixnum) (descent 0 :type fixnum) (line 0 :type fixnum) (x-height 0 :type fixnum) (known (make-array 1024 :initial-element nil)) (more (make-hash-table)) width shape)	;in units. SHAPE: a function that shapes a whole word (see WORD), or NIL: then letters stand one after another. LINE: how high a line is with line-height: normal. WIDTH: a function, a character's code -> units
-(defvar *find-font* nil)			;(families size weight slanted small-caps) -> FONT
+(defvar *find-font* nil)			;(families size weight slanted small-caps stretch axes) -> FONT. STRETCH in percent; AXES as font-variation-settings has them
 (defvar *picture-size* nil)			;element or address -> its width and height in pixels, or NIL if they aren't known
 (defun advance (font code)
   (declare (fixnum code))
   (if (< code 1024) (or (svref (font-known font) code) (setf (svref (font-known font) code) (funcall (font-width font) code)))
     (or (gethash code (font-more font)) (setf (gethash code (font-more font)) (funcall (font-width font) code)))))
 (defvar *fonts* nil)				;a table for one layout: style -> FONT
-(defun font-of (style) (or (gethash style *fonts*) (setf (gethash style *fonts*) (funcall *find-font* (style-value style "font-family") (style-value style "font-size") (style-value style "font-weight") (not (eq (style-value style "font-style") :normal)) (not (eq (style-value style "font-variant-caps") :normal))))))
+(defun font-of (style) (or (gethash style *fonts*) (setf (gethash style *fonts*) (funcall *find-font* (style-value style "font-family") (style-value style "font-size") (style-value style "font-weight") (not (eq (style-value style "font-style") :normal)) (not (eq (style-value style "font-variant-caps") :normal)) (style-value style "font-stretch") (style-value style "font-variation-settings")))))
 (defun line-height-of (style) (let ((v (style-value style "line-height"))) (cond ((eq v :normal) (font-line (font-of style))) ((consp v) (units (* (cdr v) (style-value style "font-size")))) (t (units v)))))
 
 ;;;; Boxes

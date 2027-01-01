@@ -16,7 +16,7 @@ while IFS='|' read -r file package form; do
   fi; ps="$ps $!"
 done <<PARTS
 address|ADDRESS-TESTS|(changing) (reading) (forms) (domains)
-style|STYLE-TESTS|(syntax) (colors) (sums) (cascade)
+style|STYLE-TESTS|(syntax) (colors) (sums) (cascade) (fonts)
 style|STYLE-TESTS|(many-values)
 document|DOCUMENT-TESTS|(tokenizer)
 document|DOCUMENT-TESTS|(spoiled)
@@ -33,5 +33,5 @@ wait $ps
 LC_ALL=C sed -n 's/^.*COUNT //p' "$T"/[0-9][0-9] > "$T/new"; cat "$T/new"
 [ -s "$T/new" ] || { echo "h-browser: WRONG, nothing ran, see $T"; exit 1; }	# with nothing in it, what follows would compare the old numbers with themselves
 [ -n "$SAVE" ] && cp "$T/new" tests/scores.txt
-if [ "$LISP" = sbcl ]; then grep -v "for many processes\|^sockets\|^changes" tests/scores.txt > "$T/scores"; else cp tests/scores.txt "$T/scores"; fi	# SBCL has none of Heartwood's processes
+if [ "$LISP" = sbcl ]; then grep -v "for many processes\|^sockets\|^changes\|^styled side by side" tests/scores.txt > "$T/scores"; else cp tests/scores.txt "$T/scores"; fi	# SBCL has none of Heartwood's processes
 awk 'NR==FNR { n=$0; sub(/ +[0-9]+ of +[0-9]+$/,"",n); c=$0; sub(/ of +[0-9]+$/,"",c); sub(/^.* /,"",c); have[n]=c+0; next } { n=$0; sub(/ +[0-9]+ of +[0-9]+$/,"",n); c=$0; sub(/ of +[0-9]+$/,"",c); sub(/^.* /,"",c); if (!(n in have)) { print "WRONG: no count for " n; bad=1 } else if (have[n] < c+0) { print "WRONG: " n ": " have[n] ", and it was " c; bad=1 } } END { print (bad ? "h-browser: WRONG, see '"$T"'" : "h-browser: right"); exit bad }' "$T/new" "$T/scores"

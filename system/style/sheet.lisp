@@ -56,7 +56,7 @@
 		      ((string= name "supports") (if (supported-p (rule-prelude-values r)) (dolist (x (funcall inside)) (push x out))))
 		      ((string= name "layer") (let ((names (mapcar #'(lambda (l) (layer-name l)) (commas (rule-prelude-values r))))) (if (rule-start r) (push (list* :layer (or (car names) (gensym)) (funcall inside)) out) (push (cons :layers names) out))))
 		      ((string= name "import") (let ((x (read-import (rule-prelude-values r) load))) (if x (push x out))))
-		      ((string= name "font-face") (push (list :font (mapcar #'(lambda (s) (cons (setting-name s) (setting-value s))) (remove-if-not #'setting-p (parse-contents r)))) out))
+		      ((string= name "font-face") (let ((f (read-web-face (remove-if-not #'setting-p (parse-contents r)) #'(lambda (l) (if l (subseq (source-text (rule-source r)) (part-from (car l)) (part-to (car (last l)))) ""))))) (if f (push (list :font f) out))))
 		      ((member name '("charset" "namespace" "keyframes" "-webkit-keyframes" "-moz-keyframes" "-o-keyframes" "page" "property" "counter-style" "font-feature-values" "view-transition" "-ms-viewport" "viewport") :test #'string=) nil)
 		      (t (unknown (concatenate 'string "@" name)))))))))
       (flush) (nreverse out))))

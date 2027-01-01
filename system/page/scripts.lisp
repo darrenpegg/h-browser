@@ -65,9 +65,9 @@
 (defun want-picture (l a)			;asks for it once
   (if (or (gethash a (living-pictures l)) (member a (note l :coming) :test #'equal)) nil
     (progn (push a (note l :coming))
-	   (get-beside l a #'(lambda (p) (setf (note l :coming) (remove a (note l :coming) :test #'equal) (gethash a (living-pictures l)) (if (stringp p) :none p)) (dirty l :places)
+	   (get-beside l a #'(lambda (p) (setf (note l :coming) (remove a (note l :coming) :test #'equal) (gethash a (living-pictures l)) (if (stringp p) :none p)) (dirty l :places) (if (member a (note l :fonts-asked) :test #'string=) (web-objects::fonts-look))
 			       (let ((mine (remove a (note l :waiting) :key #'car :test-not #'equal))) (setf (note l :waiting) (remove a (note l :waiting) :key #'car :test #'equal)) (dolist (x mine) (picture-told l (cdr x) a))))
-		       #'as-picture))))
+		       (as-needed l a)))))
 (defun picture-told (l e a) (web-objects::fire e (if (eq (gethash a (living-pictures l)) :none) "error" "load")) (web-objects::one-came))
 (defun picture-wanted (l e)
   (let ((a (picture-source l e)))
@@ -254,6 +254,8 @@
 	(:style (e) (style-for-script l e)) (:boxes (e) (boxes-in-view l e)) (:view-box (e) (view-box l e)) (:content-size (e) (content-size l e)) (:offset-box (e) (offset-box l e)) (:range-boxes (a i b j) (range-boxes l a i b j)) (:element-at (x y) (element-at l x y))
 	(:scroll (x y) (scroll-page l x y)) (:scroll-x () (scroll-x l)) (:scroll-y () (scroll-y l)) (:scroll-element (e x y) (scroll-element l e x y)) (:scroll-into-view (e) (scroll-to-element l e))
 	(:picture-size (e) (let ((p (gethash (picture-source l e) (living-pictures l)))) (if (web-paint::picture-p p) (list (picture-wide p) (picture-high p)) nil))) (:picture-done (e) (and (gethash (picture-source l e) (living-pictures l)) t)) (:picture-wanted (e) (picture-wanted l e))
+	(:page-fonts () (current-styler l) (reverse (web-style:styler-fonts (living-styler l)))) (:font-state (w) (font-state-now l w nil)) (:font-load (w) (font-state-now l w t)) (:font-octets (v) (font-of-octets l v)) (:fonts-added (all) (setf (note l :own-fonts) all) (dirty l :places))
+	(:fonts-busy () (fresh l) (or (getf (living-more l) :fonts-open) (style-old-p l)))
 	(:focus (e) (declare (ignore e)) (dirty l :states)) (:came (e) (came l e)) (:left (e) (declare (ignore e)) (dirty l :style)) (:changed (&optional what n name old new) (page-changed l what n name old new))
 	(:sheet-changed (e) (declare (ignore e)) (dirty l :style)) (:sheet-source (e) (let ((a (join (living-base l) (or (attribute e "href") "")))) (if (and a (string= (origin-of a) (origin-of (living-address l)))) (known-text l a) nil)))
 	(:load (a then) (text-beside l a then)) (:load-now (a) (text-now l a)) (:ask (plist then) (let ((x (ask-beside l (getf plist :url) #'(lambda (stop) (script-fetch l plist stop)) then))) #'(lambda () (setf (asked-over x) t))))
@@ -336,7 +338,7 @@
 ;;;; Its life
 (defun look-ahead (l f)				;what the text will ask for, fetched at once and side by side: the scripts then have it when their turn comes
   (let* ((d (let ((x (found-type f))) (if (member x '("text/html" "") :test #'string=) (read-html (found-octets f) :encoding (found-parameter f "charset") :scripting t) (document-from l f)))) (left nil) (from (get-internal-real-time)) (b (first (select "base[href]" d))) (html (first (select "html" d))) (lang (if html (attribute html "lang") nil)))
-    (setf (living-document l) d (living-base l) (or (and b (join (living-address l) (attribute b "href"))) (living-address l)) (living-finder l) (page-font-finder :japanese (and lang (>= (length lang) 2) (string-equal (subseq lang 0 2) "ja"))))
+    (setf (living-document l) d (living-base l) (or (and b (join (living-address l) (attribute b "href"))) (living-address l)) (getf (living-more l) :japanese) (and lang (>= (length lang) 2) (string-equal (subseq lang 0 2) "ja")) (living-finder l) (page-font-finder :japanese (getf (living-more l) :japanese)))
     (setq left (remove-if-not #'(lambda (a) (may-ask-p l a)) (mapcar #'(lambda (e) (join (living-base l) (attribute e "href"))) (select "link[rel~=stylesheet i][href]" d))))
     (flet ((look () (if (and (functionp (living-teller l)) (null (note l :early)) (or (null left) (> (- (get-internal-real-time) from) (* *slow* internal-time-units-per-second)))) (early-look l d))))
     (look)
@@ -389,7 +391,7 @@
 	     (fresh l) (web-objects:look-around)
 	     (fresh l) (setf (living-title l) (title-as-shown l))
 	     (let ((caret (web-layout::with-page-fonts (living-page l) #'(lambda () (caret-mark l))))) (multiple-value-bind (marks spots hits) (paint-page (living-page l)) (setf (note l :hits) hits) (say l (list :view (as-changed l (view-of l (if caret (concatenate 'vector marks (list caret)) marks) spots scale (shiftf (note l :sizing) nil))) l)))))
-	   (early-over l) (ask-more l))))
+	   (early-over l) (web-objects::fonts-look) (ask-more l))))
 (defun live-with-scripts (l)
   (let ((r (realm-of l)) (*state-of* (state-now l)) (shown 0) (gap 25000) (from 0))
     (loop
@@ -404,7 +406,7 @@
 	(if (and (note l :rough) (null (note l :heard)) (>= (- now shown) 120000)) (setf (note l :unseen) t))	;the size stays as it is: now the good pictures
 	(if (and (note l :unseen) (>= (- now shown) (if (note l :hand) 25000 gap))) (progn (setq from (get-internal-real-time)) (turn l #'(lambda () (show-living l))) (setq shown (get-internal-real-time) gap (max 25000 (min 1000000 (* 2 (- shown from))))))))
       (say-busy l)
-      (if (or (web-objects::realm-tasks r) (note l :heard)) nil
+      (if (or (web-objects::realm-tasks r) (note l :heard) (living-wanted l)) nil	;what the last layout asked for is fetched first
 	(let* ((due (js:with-engine ((web-objects::realm-engine r)) (web-objects:next-timer r))) (now (js:with-engine ((web-objects::realm-engine r)) (web-objects::now))) (wait (if due (max 0 (/ (- due now) 1000)) nil)) (wait (if (note l :rough) (min (or wait 1) (/ (max 0 (- 121000 (- (get-internal-real-time) shown))) 1000000)) wait)) (wait (if (note l :unseen) (min (or wait 1) (/ (max 0 (- gap (- (get-internal-real-time) shown))) 1000000)) wait)))
 	  (if (null wait) (write-kept l))
 	  (if (eql wait 0) nil (multiple-value-bind (m there) (kernel:receive-message (living-box l) (if wait (min wait 3600) nil)) (if there (hear l m)))))))))

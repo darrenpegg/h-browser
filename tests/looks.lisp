@@ -38,7 +38,7 @@
 
 ;;;; Letters
 (defvar *fonts* (make-hash-table :test #'equal))
-(defun find-test-font (families size weight slanted small)
+(defun find-test-font (families size weight slanted small &rest more) (declare (ignore more))
   (let ((ahem (some #'(lambda (f) (and (stringp f) (string-equal f "Ahem"))) (if (consp families) families nil))) (mono (some #'(lambda (f) (or (eq f :monospace) (and (stringp f) (string-equal f "monospace")))) (if (listp families) families (list families)))) (u (units size)))
     (let ((key (list ahem size (if ahem nil weight) (if ahem nil slanted) (if ahem nil small) mono)))
       (or (gethash key *fonts*)

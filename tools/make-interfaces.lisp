@@ -4,7 +4,7 @@
 ;;; Written from the Web IDL standard's grammar (WHATWG). Ours.
 (in-package "COMMON-LISP-USER")
 
-(defvar *files* '("dom" "html" "uievents" "pointerevents" "cssom" "cssom-view" "url" "fetch" "xhr" "encoding" "webidl" "storage" "geometry" "resize-observer" "intersection-observer" "hr-time" "performance-timeline" "user-timing" "streams" "FileAPI" "WebCryptoAPI" "clipboard-apis" "selection-api" "requestidlecallback" "touch-events" "web-animations" "SVG" "input-events" "mathml-core" "css-conditional" "css-fonts" "css-animations" "css-transitions" "websockets"))
+(defvar *files* '("dom" "html" "uievents" "pointerevents" "cssom" "cssom-view" "url" "fetch" "xhr" "encoding" "webidl" "storage" "geometry" "resize-observer" "intersection-observer" "hr-time" "performance-timeline" "user-timing" "streams" "FileAPI" "WebCryptoAPI" "clipboard-apis" "selection-api" "requestidlecallback" "touch-events" "web-animations" "SVG" "input-events" "mathml-core" "css-conditional" "css-fonts" "css-font-loading" "css-animations" "css-transitions" "websockets"))
 (defvar *wanted* nil)				;interfaces to keep, NIL for all
 
 ;;;; Words
@@ -80,6 +80,7 @@
 	  ((take "const") (let ((x (a-type)) (name (next))) (declare (ignore x)) (must "=") (push (list :const name (default)) l) (must ";")))
 	  ((take "constructor") (must "(") (push (list :constructor (arguments)) l) (must ";"))
 	  ((take "iterable") (must "<") (let* ((a (a-type)) (b (if (take ",") (a-type) nil))) (must ">") (must ";") (push (if b (list :pairs a b) (list :iterable a)) l)))
+	  ((and (at "setlike") (equal (second *l*) "<")) (next) (next) (let ((a (a-type))) (skip-to ";") (setq l (append (list (list :setlike a) (list :attribute "size" :unsigned-long :only t) (list :operation "has" :boolean (list (list "value" a)))) l))))
 	  ((and (or (at "maplike") (at "setlike")) (equal (second *l*) "<")) (skip-to ";"))
 	  ((and (at "async") (or (equal (second *l*) "iterable") (equal (second *l*) "_iterable"))) (skip-to ";"))
 	  (t
@@ -122,7 +123,7 @@
 
 (defun whole-file (name) (with-open-file (s name :external-format :utf-8) (let* ((v (make-string (file-length s))) (n (read-sequence v s))) (subseq v 0 n))))
 (defun needed ()				;the interfaces of an engine that's for reading pages: what nobody here will make is left out
-  (let ((out '("WebGL" "GPU" "Canvas" "Path2D" "OffscreenCanvas" "Worker" "SharedWorker" "Service" "Audio" "Video" "Track" "TextTrack" "Media" "Drag" "Plugin" "MimeType" "ImageData" "ImageBitmap" "Navigation" "Navigate" "Animation" "Keyframe" "Timeline" "Subtle" "CryptoKey" "ReadableStreamBYOB" "Compression" "Performance" "Clipboard" "Origin" "Touch" "XSLT" "SVGAnim" "Sanitizer" "ElementInternals" "ToggleEvent" "CommandEvent" "PageReveal" "PageSwap" "Worklet" "SVG")))
+  (let ((out '("WebGL" "GPU" "Canvas" "Path2D" "OffscreenCanvas" "Worker" "SharedWorker" "Service" "Audio" "Video" "Track" "TextTrack" "Media" "Drag" "Plugin" "MimeType" "ImageData" "ImageBitmap" "Navigation" "Navigate" "Animation" "Keyframe" "Timeline" "Subtle" "CryptoKey" "ReadableStreamBYOB" "Compression" "Performance" "Clipboard" "Origin" "Touch" "XSLT" "SVGAnim" "Sanitizer" "ElementInternals" "ToggleEvent" "CommandEvent" "PageReveal" "PageSwap" "Worklet" "FontFaceFeatures" "FontFaceVariation" "FontFacePalette" "SVG")))
     (remove-if #'(lambda (x) (and (not (member (first x) '("HTMLAudioElement" "HTMLVideoElement" "HTMLMediaElement" "HTMLCanvasElement" "HTMLTrackElement" "Performance" "PerformanceEntry" "PerformanceMark" "PerformanceMeasure" "MediaQueryList" "MediaQueryListEvent" "MediaList" "TouchEvent" "Touch" "TouchList" "AnimationEvent" "SVGElement" "SVGSVGElement" "SVGGraphicsElement" "HTMLOrSVGElement" "ToggleEvent" "PopoverTargetAttributes") :test #'string=)) (some #'(lambda (o) (search o (first x))) out))) *interfaces*)))
 (defun main ()
   (dolist (f *files*)

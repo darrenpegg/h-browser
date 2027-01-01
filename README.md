@@ -39,7 +39,7 @@ So far it's been built and tested on a Mac with an Apple processor. It should wo
 | [Cookies and the cache](docs/net.md) | there; its storage can be replaced |
 | [Scripts in pages](docs/scripts.md) | a first version, switched off at first |
 
-Not there yet, among others: fonts that come with a page, custom elements, animations, video and sound, canvas drawing, SVG, HTTP/2, tabs.
+Not there yet, among others: custom elements, animations, video and sound, canvas drawing, SVG, HTTP/2, tabs.
 
 ## Using a part of it
 

@@ -3,7 +3,7 @@ title: Scripts in pages
 about: What a page's scripts see and may do, how to allow them, the messages between a page and its window, the limits, and the tests.
 kind: guide
 order: 7
-files: system/page/scripts.lisp system/objects/package.lisp system/objects/interfaces.lisp system/objects/binding.lisp system/objects/nodes.lisp system/objects/events.lisp system/objects/elements.lisp system/objects/ranges.lisp system/objects/html.lisp system/objects/styles.lisp system/objects/web.lisp system/objects/streams.lisp system/objects/sockets.lisp system/objects/frames.lisp system/objects/window.lisp system/objects/watch.lisp tools/make-interfaces.lisp
+files: system/page/scripts.lisp system/objects/package.lisp system/objects/interfaces.lisp system/objects/binding.lisp system/objects/nodes.lisp system/objects/events.lisp system/objects/elements.lisp system/objects/ranges.lisp system/objects/html.lisp system/objects/styles.lisp system/objects/web.lisp system/objects/streams.lisp system/objects/sockets.lisp system/objects/frames.lisp system/objects/window.lisp system/objects/watch.lisp system/objects/fonts.lisp tools/make-interfaces.lisp
 ---
 
 # Scripts in pages

@@ -218,7 +218,7 @@
 (defun maybe-loaded ()
   (let ((r (this-realm)))
     (if (and (getf (realm-more r) :content-told) (not (getf (realm-more r) :loaded)) (<= (getf (realm-more r) :pending 0) 0))
-      (progn (setf (getf (realm-more r) :loaded) t) (ready-state "complete") (fire (realm-window r) "load") (fire (realm-window r) "pageshow" :kind (if (iface-p* "PageTransitionEvent") "PageTransitionEvent" "Event") :init (list :persisted nil)) (host-call :loaded)))))
+      (progn (setf (getf (realm-more r) :loaded) t) (ready-state "complete") (fire (realm-window r) "load") (fire (realm-window r) "pageshow" :kind (if (iface-p* "PageTransitionEvent") "PageTransitionEvent" "Event") :init (list :persisted nil)) (host-call :loaded) (if (getf (realm-more r) :font-set) (add-task #'fonts-look))))))
 (defun fetch-script (e address kind when)	;WHEN: :NOW, :AFTER the page is read, :IN-ORDER or :WHEN-THERE
   (let ((r (this-realm)))
     (labels ((run (text) (cond ((null text) (fire e "error")) ((eq kind :module) (run-module e address text)) (t (run-script-element e text address)))))

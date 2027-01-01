@@ -4,7 +4,7 @@
 (in-package "WEB-PAINT")
 
 ;;;; Fonts
-(defstruct (typeface (:copier nil)) faces size)	;FACES: ((name slanted heavy) ...), each asked for what those before it don't have. What a FONT's handle is
+(defstruct (typeface (:copier nil)) faces size)	;FACES: ((name slanted heavy) ...), a name or a WAITING, each asked for what those before it don't have. What a FONT's handle is
 (defparameter *families*			;regular, bold, italic, both: a file's name, or (name slanted heavy)
   '((:sans "Inter-Regular" "Inter-SemiBold" "Inter-Italic" "Inter-BoldItalic") (:serif "DejaVuSerif" "DejaVuSerif-Bold" "DejaVuSerif-Italic" "DejaVuSerif-BoldItalic")
     (:mono "DejaVuSansMono" "DejaVuSansMono-Bold" "DejaVuSansMono-Oblique" "DejaVuSansMono-BoldOblique") (:wide-sans "DejaVuSans" "DejaVuSans-Bold" "DejaVuSans-Oblique" "DejaVuSans-BoldOblique")
@@ -19,9 +19,37 @@
   (flet ((pick (f) (let ((x (nth (+ (if (>= weight 600) 1 0) (if slanted 2 0)) (cdr (assoc f *families*))))) (if (consp x) x (list x nil nil)))) (han (n) (list n nil (and (>= weight 600) t))))
     (append (list (pick family)) (if (eq family :wide-sans) nil (list (pick :wide-sans))) (if slanted (list (list (if (>= weight 600) "DejaVuSans-Bold" "DejaVuSans") t nil)) nil)	;the slanted ones have no Arabic
       (if (>= weight 600) (list (list "NotoSansThai-Bold" slanted nil) (list "NotoSansLao-Bold" slanted nil)) (list (list "NotoSansThai-Regular" slanted nil) (list "NotoSansLao-Regular" slanted nil))) (mapcar #'han (if japanese '("NotoSansJP-Regular" "NotoSansSC-Regular") '("NotoSansSC-Regular" "NotoSansJP-Regular"))))))
-(defun face-with (typeface code)		;the first that has that character, or the first of all; and its number there
-  (dolist (f (typeface-faces typeface) (values (car (typeface-faces typeface)) 0)) (let ((face (kernel::find-face (car f)))) (if face (let ((n (kernel::glyph-number face code))) (if (/= n 0) (return (values f n))))))))
 (defun unseen-p (code) (or (< code 32) (= code 173) (<= #x200B code #x200F) (<= #x202A code #x202E) (<= #x2060 code #x2064) (= code #xFEFF) (<= #xFE00 code #xFE0F) (= code #xFFFC)))
+;;; A face that comes with the page stands there as a WAITING, till a letter needs it: only then it's asked for. What's drawn before it's there is drawn with the next one
+(defstruct (waiting (:copier nil)) font axes (face nil) (over nil))	;FONT: a WEB-FACE. AXES: what's asked of a font that has some. FACE: once it's there. OVER: there's none to be had
+(defvar *font-at* nil)				;(address axes ask) -> a face there, :NONE, or NIL if it isn't there yet; ASK: then it's fetched. Bound while a page is laid out
+(defun face-of (f) (let ((x (car f))) (if (waiting-p x) (waiting-face x) (kernel::find-face x))))
+(defun own-file (name)				;ours, if it's just what's named
+  (flet ((bare (s) (remove-if #'(lambda (c) (member c '(#\Space #\-))) (let* ((s (string-downcase s)) (p (search "regular" s))) (if p (subseq s 0 p) s)))))
+    (let ((n (bare name))) (dolist (l *families* nil) (dolist (x (cdr l)) (if (and (stringp x) (string= (bare x) n)) (return-from own-file (kernel::find-face x))))))))
+(defun face-now (f ask)				;what's there of F. ASK: a letter needs it
+  (let ((x (car f)))
+    (if (or (not (waiting-p x)) (waiting-face x) (waiting-over x) (null *font-at*)) (face-of f)
+      (dolist (s (web-face-sources (waiting-font x)) (progn (setf (waiting-over x) t) nil))
+	(let ((face (if (eq (car s) :local) (or (own-file (second s)) :none) (funcall *font-at* (second s) (waiting-axes x) ask))))
+	  (cond ((null face) (return nil)) ((eq face :none)) (t (return (setf (waiting-face x) face)))))))))
+(defun for-code-p (f code) (or (not (waiting-p (car f))) (in-ranges-p code (web-face-ranges (waiting-font (car f))))))
+(defun first-face (typeface) (find-if #'(lambda (f) (and (for-code-p f 32) (face-now f nil))) (typeface-faces typeface)))	;whose letters say how high a line is
+(defun face-with (typeface code)		;the first that has that character, or the first of all; and its number there
+  (dolist (f (typeface-faces typeface) (values (first-face typeface) 0))
+    (if (for-code-p f code) (let ((face (face-now f (not (or (unseen-p code) (= code 32) (= code 160)))))) (if face (let ((n (kernel::glyph-number face code))) (if (/= n 0) (return (values f n)))))))))
+(defun private-p (code) (or (<= #xE000 code #xF8FF) (>= code #xF0000)))	;each font's own signs: another has nothing to show for them
+(defun page-families (names faces)		;of the families asked for, in turn, those the page brings, up to the first that's ours; and the names from there on
+  (let ((l (if (listp names) names (list names))) (all nil))
+    (loop (if (or (null faces) (null l)) (return))
+	  (let ((n (car l))) (cond ((and (stringp n) (find n faces :key #'web-face-family :test #'string-equal)) (push n all)) ((let ((s (string-downcase (string n)))) (some #'(lambda (f) (member s (cdr f) :test #'string=)) *names*)) (return)))) (pop l))
+    (values (nreverse all) (if faces l names))))
+(defun page-faces (families faces size weight slanted stretch axes)	;as in a typeface's FACES
+  (loop for n in families append
+    (mapcar #'(lambda (f)
+		(list (make-waiting :font f :axes (append (if (listp axes) axes nil) (list (cons "wght" (max (web-face-light f) (min weight (web-face-heavy f)))) (cons "wdth" (max (web-face-narrow f) (min stretch (web-face-broad f)))) (cons "opsz" size)) (if slanted '(("slnt" . -14) ("ital" . 1)) nil)))
+		      (and slanted (not (web-face-slanted f))) (and (>= weight 600) (< (web-face-heavy f) 600))))
+	    (nearest-faces faces n weight slanted stretch))))
 ;;; A word is shaped whole, by the font it's in, and by another where that one lacks a character. Kept, as most words come again
 (defun word-shaper (typeface size)
   (let ((plain (make-hash-table :test #'equal)) (others (make-hash-table :test #'equal)))
@@ -32,15 +60,15 @@
   (let* ((s (subseq all from to)) (n (length s)) (faces (make-array n)) (scripts (make-array n)) (wides (make-array n :initial-element 0)) (own (make-array n :initial-element nil)) (glyphs nil) (last-face nil) (last-script nil))
     (dotimes (i n)
       (let* ((code (char-code (char s i))) (script (unicode:script code)))
-	(if (and last-face (or (unseen-p code) (/= 0 (unicode:combining code)) (and (eq script :common) (/= 0 (kernel::glyph-number (kernel::find-face (car last-face)) code))))) nil (setq last-face (values (face-with typeface code))))
+	(if (and last-face (or (unseen-p code) (/= 0 (unicode:combining code)) (and (eq script :common) (/= 0 (kernel::glyph-number (face-of last-face) code))))) nil (setq last-face (values (face-with typeface code))))
 	(if (or (member script '(:common :inherited :unknown nil))) nil (progn (if (null last-script) (dotimes (j i) (setf (svref scripts j) script))) (setq last-script script)))
 	(setf (svref faces i) last-face (svref scripts i) (or last-script :latin))))
     (let ((a 0))
       (loop				;each part of one face and script
 	(if (>= a n) (return))
-	(let* ((f (svref faces a)) (face (kernel::find-face (car f))) (script (svref scripts a)) (b (or (position-if-not #'(lambda (i) (and (eq (svref faces i) f) (eq (svref scripts i) script))) (loop for i from a below n collect i)) (- n a))) (b (+ a b)) (k (/ (* 64.0 size) (kernel::face-units face))) (pen 0) (firsts (make-array n :initial-element nil)))
+	(let* ((f (svref faces a)) (face (face-of f)) (script (svref scripts a)) (b (or (position-if-not #'(lambda (i) (and (eq (svref faces i) f) (eq (svref scripts i) script))) (loop for i from a below n collect i)) (- n a))) (b (+ a b)) (k (/ (* 64.0 size) (kernel::face-units face))) (pen 0) (firsts (make-array n :initial-element nil)))
 	  (loop for g across (kernel::shape-text face all :start (+ from a) :end (+ from b) :script script :back back :close (eql letter 0)) do
-	    (let ((p (- (kernel::sign-place g) from))) (if (svref firsts p) nil (setf (svref firsts p) pen)) (if (kernel::sign-glyph g) (push (list p f (kernel::sign-glyph g) (- (+ pen (kernel::sign-x g)) (svref firsts p)) (kernel::sign-y g) k) glyphs)) (incf (svref wides p) (kernel::sign-wide g)) (setf (svref own p) t) (incf pen (kernel::sign-wide g))))
+	    (let ((p (- (kernel::sign-place g) from))) (if (svref firsts p) nil (setf (svref firsts p) pen)) (if (and (kernel::sign-glyph g) (not (and (eql 0 (kernel::sign-glyph g)) (private-p (char-code (char s p)))))) (push (list p f (kernel::sign-glyph g) (- (+ pen (kernel::sign-x g)) (svref firsts p)) (kernel::sign-y g) k) glyphs)) (incf (svref wides p) (kernel::sign-wide g)) (setf (svref own p) t) (incf pen (kernel::sign-wide g))))
 	  (loop for p from a below b do (setf (svref wides p) (round (* k (svref wides p)))))
 	  (setq a b))))
     ;; letters that became one share its width; marks take none
@@ -55,17 +83,20 @@
       (make-word :wides wides :wide wide
 	:glyphs (mapcar #'(lambda (g) (destructuring-bind (p f glyph x y k) g
 					(let ((left (if back (+ (- wide (svref before (or (position t own :start (1+ p)) n))) (if (eql letter 0) 0 letter)) (svref before p)))) (list p f glyph (+ left (round (* k x))) (round (* k y)))))) (nreverse glyphs))))))
-(defun page-font-finder (&key japanese)
-  "A function for WEB-LAYOUT:*FIND-FONT*, with a memory of its own: one for each page."
+(defun page-font-finder (&key japanese faces)
+  "A function for WEB-LAYOUT:*FIND-FONT*, with a memory of its own: one for each page. FACES: the WEB-FACEs that come with it, the last one first."
   (let ((known (make-hash-table :test #'equal)))
-    #'(lambda (names size weight slanted small)
-	(let* ((size (if small (* size 0.85) size)) (key (list (nearest-family names) size (>= weight 600) slanted)))
-	  (or (gethash key known)
-	      (setf (gethash key known)
-		    (let* ((typeface (make-typeface :faces (face-list (first key) weight slanted japanese) :size size)) (face (kernel::find-face (car (car (typeface-faces typeface))))) (k (/ (* 64.0 size) (kernel::face-units face))) (a (round (* k (kernel::face-ascent face)))) (d (round (* k (kernel::face-descent face)))))
-		      (make-font :handle typeface :size size :ascent a :descent d :line (+ a d) :x-height (round (* 64 size 0.53))
-			:shape (word-shaper typeface size)
-			:width #'(lambda (code) (if (unseen-p code) 0 (multiple-value-bind (f n) (face-with typeface code) (let ((face (kernel::find-face (car f)))) (round (* 64.0 size (kernel::glyph-advance face n)) (kernel::face-units face))))))))))))))
+    #'(lambda (names size weight slanted small &optional (stretch 100) (axes :normal))
+	(multiple-value-bind (own names) (page-families names faces)
+	  (let* ((size (if small (* size 0.85) size)) (key (list* (nearest-family names) size (>= weight 600) slanted (if own (list weight stretch axes own) nil))))
+	    (or (gethash key known)
+		(setf (gethash key known)
+		      (let* ((typeface (make-typeface :faces (append (page-faces own faces size weight slanted stretch axes) (face-list (first key) weight slanted japanese)) :size size)) (first (first-face typeface)) (face (face-of first)) (w (if (waiting-p (car first)) (waiting-font (car first)) nil)) (k (/ (* 64.0 size) (kernel::face-units face))))
+			(flet ((high (said own) (if said (round (* 64.0 size said)) (round (* k own)))))
+			  (let ((a (high (and w (web-face-ascent w)) (kernel::face-ascent face))) (d (high (and w (web-face-descent w)) (kernel::face-descent face))) (x (if w (kernel::face-x-height face) nil)))
+			    (make-font :handle typeface :size size :ascent a :descent d :line (+ a d (if w (high (web-face-gap w) (kernel::face-gap face)) 0)) :x-height (if x (round (* k x)) (round (* 64 size 0.53)))
+			      :shape (word-shaper typeface size)
+			      :width #'(lambda (code) (if (unseen-p code) 0 (multiple-value-bind (f n) (face-with typeface code) (let ((face (face-of f))) (round (* 64.0 size (kernel::glyph-advance face n)) (kernel::face-units face)))))))))))))))))
 
 ;;;; What's shown: a page's marks, and what's been made to draw them
 (defstruct (view (:copier nil)) (marks (vector)) spots (wide 0) (high 0) (scale 1.0) (color #xFFFFFF) (letters (make-hash-table :test #'eq)) (made (make-hash-table :test #'eq)) (scaled (make-hash-table :test #'equal)) (older nil) surfaces (since nil) (changed :all))	;CHANGED: where it isn't as SINCE, the view before it: see CHANGES. OLDER: what was made for the view before, while this one is made: what's still of use is taken from it
@@ -74,7 +105,7 @@
   (let* ((table (or (gethash typeface (view-letters view)) (setf (gethash typeface (view-letters view)) (make-hash-table)))))
     (or (gethash code table)
 	(setf (gethash code table)
-	      (if (and (integerp code) (unseen-p code)) :none (destructuring-bind (name slanted heavy) (if (consp code) code (face-with typeface code)) (or (kernel::outline-font name (let ((n (* (view-scale view) (typeface-size typeface)))) (/ (round (* n 8)) 8)) :slanted slanted :heavy heavy) :none)))))))
+	      (if (and (integerp code) (unseen-p code)) :none (destructuring-bind (name slanted heavy) (if (consp code) code (face-with typeface code)) (or (kernel::outline-font (if (waiting-p name) (waiting-face name) name) (let ((n (* (view-scale view) (typeface-size typeface)))) (/ (round (* n 8)) 8)) :slanted slanted :heavy heavy) :none)))))))
 (defun screen-color (color) (logior (ash color -8) (ash (- 255 (logand color 255)) 24)))	;#xRRGGBBAA as the 2D layer has it: how much is seen through it, red, green, blue
 (defun draw-view (view into left top from-x from-y wide high)
   "Draws what's to be seen of VIEW on the surface INTO, in a box at LEFT, TOP, so WIDE and HIGH; FROM-X, FROM-Y: which place of the page is at its corner. All in the screen's dots."

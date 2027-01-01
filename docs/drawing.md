@@ -3,7 +3,7 @@ title: Style, layout and paint
 about: From a tree of nodes to a list of what to draw - the three layers, what they hand on, and what they don't know yet.
 kind: guide
 order: 4
-files: system/style/package.lisp system/layout/package.lisp system/layout/kept.lisp system/paint/package.lisp system/paint/marks.lisp system/paint/canvas.lisp system/paint/screen.lisp system/paint/changes.lisp
+files: system/style/package.lisp system/style/fonts.lisp system/layout/package.lisp system/layout/kept.lisp system/paint/package.lisp system/paint/marks.lisp system/paint/canvas.lisp system/paint/screen.lisp system/paint/changes.lisp
 ---
 
 # Style, layout and paint
@@ -13,6 +13,14 @@ All three are plain Common Lisp but for `screen.lisp`, which draws on Heartwood'
 - **Style** (`WEB-STYLE`): `sheets-of` finds a document's sheets, `make-styler` puts them together for a width and height, `style-document` gives each element its computed values, and `style-value` reads one.
 - **Layout** (`WEB-LAYOUT`): `lay-out-page` gives a page: boxes with places, and lines of text in pieces. Blocks, floats, tables, flexible boxes, grids and positioned boxes. It asks its user for fonts and pictures' sizes by `*find-font*` and `*picture-size*`.
 - **Paint** (`WEB-PAINT`): `paint-page` gives a list of marks in the order they're drawn, and the spots a pointer can meet: links and named places. The marks are drawn either by `canvas.lisp`, into octets, which is what the tests compare, or by `screen.lisp`, on the graphics card.
+
+## Fonts
+
+A page may bring its fonts: `@font-face`, in TrueType, OpenType, WOFF or WOFF2, also those that hold every weight and width in one file. `system/style/fonts.lisp` reads the rules and says which of a family's fonts is nearest to what's asked for (`nearest-faces`).
+
+None is fetched until a letter needs it, and of those that are for some characters only, just the ones that the page's text has. Until it's there, the text is shown with the next font in the list, or one of the system's; then the page is laid out anew. A font from another site is only used if that site allows it, as the standard has it. One that can't be read counts as missing, and the next source is tried.
+
+Not there yet: `size-adjust`, `font-display` (it's always as with `swap`), `font-feature-settings`, `font-synthesis`, color fonts.
 
 ## When a page changes
 

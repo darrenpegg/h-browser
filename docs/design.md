@@ -65,7 +65,7 @@ Blocks and lines first, then floats and positions, flexbox, tables, grid. Text n
 
 - *There already:* TrueType and OpenType outlines, and Japanese and Chinese fonts.
 - *To be made in Heartwood itself:* kerning.
-- *Missing:* joining of letters, fonts that come with a page (WOFF2).
+- *Since then:* joining of letters, and fonts that come with a page (WOFF, WOFF2, and those that hold all weights in one).
 
 When a page changes, only the boxes the change can reach are made and laid out again: see [style, layout and paint](drawing.md).
 

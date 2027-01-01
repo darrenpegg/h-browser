@@ -103,3 +103,23 @@
 	(let* ((d (web-document:read-html (concatenate 'string "<!DOCTYPE html>" body))) (styler (style-document (make-styler d (list (make-sheet sheet)) :wide wide))) (e (web-document:select-first selector d)) (s (element-style e))
 	       (got (cond ((null s) "no style") ((eq name :before) (format nil "~S" (and (style-before s) (style-value (style-before s) "content")))) (t (format nil "~S" (svref (web-style::style-values s) (web-style::place-named name)))))))
 	  (declare (ignorable styler)) (right (string= got want) l got))))))
+
+;;;; Fonts that come with a page
+(defun fonts ()
+  (counting ("fonts of a page")
+    (let* ((web-style:*join* #'(lambda (a) (concatenate 'string "http://x/" a))) (read 0)
+	   (sheet (make-sheet "@font-face{font-family:'A b';src:url(a.eot);src:local('A b'),url('a.eot?#iefix') format('embedded-opentype'),url(a.woff2)format('woff2'),url(a.ttf) format(truetype) tech(color-COLRv1);font-weight:100 900;font-style:oblique 0deg 10deg;font-stretch:75% 125%;unicode-range:U+0-7F, u+4??, U+1F600 ;ascent-override:90%}
+@font-face{font-family:B;src:url(b4)}@font-face{font-family:B;src:url(b7);font-weight:bold}@font-face{font-family:B;src:url(b4i);font-style:italic}@font-face{font-family:b;src:url(b4x);unicode-range:U+400-4FF}@font-face{font-family:B;src:url(b3);font-weight:300}
+@font-face{font-family:Two  words ;src:url(w)}@font-face{font-family:C}@font-face{src:url(c)}@media print{@font-face{font-family:P;src:url(p)}}@media screen{@font-face{font-family:S;src:url(s)}}@font-face{font-family:D;src:url(d);unicode-range:U+5-4}
+.x{font-family:B,serif;font-variation-settings:'wght' 300,\"GRAD\" -20}"))
+	   (d (web-document:read-html "<p class=x>y")) (st (make-styler d (list sheet))) (faces (styler-fonts st)))
+      (flet ((named (n) (find n faces :key #'web-face-family :test #'string=)) (of (family w &optional slanted (stretch 100)) (incf read) (mapcar #'(lambda (f) (subseq (second (car (web-face-sources f))) 9)) (nearest-faces faces family w slanted stretch))))
+	(let ((a (named "A b")))
+	  (right (equal (web-face-sources a) '((:local "A b") (:url "http://x/a.woff2"))) "sources" (web-face-sources a))
+	  (right (equal (list (web-face-light a) (web-face-heavy a) (web-face-narrow a) (web-face-broad a) (web-face-slanted a)) '(100 900 75 125 t)) "what it covers" a)
+	  (right (equal (web-face-ranges a) '((0 . 127) (#x400 . #x4FF) (#x1F600 . #x1F600))) "ranges" (web-face-ranges a)) (right (and (web-face-ascent a) (< (abs (- (web-face-ascent a) 0.9)) 0.0001)) "ascent" (web-face-ascent a)))
+	(right (and (null (named "C")) (null (named "P")) (named "S") (named "Two words") (null (web-face-ranges (named "D")))) "which count" (mapcar #'web-face-family faces))
+	(loop for (w slanted . want) in '((400 nil "b4x" "b4") (500 nil "b4x" "b4") (300 nil "b3") (100 nil "b3") (350 nil "b3") (600 nil "b7") (900 nil "b7") (400 t "b4i") (700 t "b4i")) do (let ((got (of "B" w slanted))) (right (equal got want) "nearest" w slanted got want)))
+	(right (and (null (of "Z" 400)) (equal (of "b" 400) '("b4x" "b4"))) "by name"))
+      (style-document st) (let ((s (element-style (car (web-document:select "p" d))))) (right (equal (style-value s "font-variation-settings") '(("wght" . 300) ("GRAD" . -20))) "axes" (style-value s "font-variation-settings")))
+      (dolist (x '("U+" "U+1234567" "U+?A" "U+110000" "W+4" "" "U+4-" "U+1?-20")) (right (null (web-style::read-ranges x)) "not a range" x)))))

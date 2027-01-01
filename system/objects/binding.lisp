@@ -240,7 +240,7 @@
 		    (let* ((all (remove-if-not #'(lambda (x) (and (eq (first x) :operation) (string= (second x) name) (eq (getf (nthcdr 4 x) :static) static))) (iface-members iface))) (f (ours iface (if static :static :op) name)) (l (mapcar #'(lambda (x) (let ((a (ready-arguments (fourth x)))) (list a (least a) (known-type (third x))))) all)))
 		      (if f (push (list (if static :static (if (assoc :legacyunforgeable (getf (nthcdr 4 m) :extra)) :own-method :method)) name (operation-code iface name f l static) (reduce #'min (mapcar #'second l))) out)))))))
 	(:text (let ((get (or (ours iface :text) (and (second m) (or (ours iface :get (second m)) (reflected iface (second m) :usvstring (getf (cdr (assoc-attribute iface (second m))) :extra))))))) (if get (push (list :method "toString" #'(lambda (fn this &rest l) (declare (ignore fn l)) (js-text (or (funcall (the function get) (self-for this iface)) ""))) 0) out))))
-	(:iterable (push (list :iterable) out)) (:pairs (if (ours iface :pairs) (push (list :pairs (known-type (second m)) (known-type (third m))) out)))
+	(:iterable (push (list :iterable) out)) (:pairs (if (ours iface :pairs) (push (list :pairs (known-type (second m)) (known-type (third m))) out))) (:setlike (if (ours iface :pairs) (push (list :pairs (known-type (second m)) (known-type (second m)) t) out)))
 	(:getter (if (and (member (car (third (car (last m 1)))) '(nil)) nil) nil))))
     (if (and (ours iface :item) (ours iface :size) (not (find :iterable out :key #'first))) (push (list :list) out))
     (nreverse out)))
@@ -282,7 +282,7 @@
 	((:own :own-method) nil)		;each object has it itself: see OWN-MEMBERS
 	(:list (borrowed proto :array "values" (js:sym-of :iterator)))
 	(:iterable (borrowed proto :array "values" (js:sym-of :iterator)) (dolist (x '("entries" "keys" "values" "forEach")) (borrowed proto :array x (key x))))
-	(:pairs (install-pairs iface proto name code))))))
+	(:pairs (install-pairs iface proto name code) (if more (js:put-own proto (js:sym-of :iterator) (js:get-value proto (key "values")) 5)))))))	;MORE: it's a set
 (defun own-members (iface o)			;those that an object has itself, not by its prototype: the same functions for all
   (let ((l (svref (realm-own (this-realm)) (iface-number iface))))
     (if (eq l :not-yet) (setf l (loop for x = iface then (iface-above x) while x append (loop for m in (iface-ready x) if (eq (first m) :own) collect (list (key (second m)) (cons (js:native (js-text (concatenate 'string "get " (second m))) 0 (third m)) (if (fourth m) (js:native (js-text (concatenate 'string "set " (second m))) 1 (fourth m)) nil)) 10) else if (eq (first m) :own-method) collect (list (key (second m)) (js:native (js-text (second m)) (fourth m) (third m)) 2))) (svref (realm-own (this-realm)) (iface-number iface)) l))

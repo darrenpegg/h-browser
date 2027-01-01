@@ -18,15 +18,15 @@
 
 ;;;; Getting things
 (defvar *slow* 1.5)				;seconds that a page waits for its sheets before it's shown without the late ones
-(defun get-one (l a stop patience own) (handler-case (fetch a :stop stop :patience patience :mode (living-mode l) :page (if own nil (living-address l)) :from (living-from l) :method (if own (getf (living-how l) :method "GET") "GET") :headers (if own (getf (living-how l) :headers) nil) :body (if own (getf (living-how l) :body) nil)) (error (c) (princ-to-string c))))	;a FOUND, or why not. OWN: it's the page itself
+(defun get-one (l a stop patience own) (handler-case (fetch a :stop stop :patience patience :mode (living-mode l) :page (if own nil (living-address l)) :from (living-from l) :method (if own (getf (living-how l) :method "GET") "GET") :headers (if own (getf (living-how l) :headers) (if (member a (getf (living-more l) :fonts-asked) :test #'string=) (list (cons "Origin" (page-origin l))) nil)) :body (if own (getf (living-how l) :body) nil)) (error (c) (princ-to-string c))))	;a FOUND, or why not. OWN: it's the page itself
 (defvar *at-once* 16) (defvar *from-one* 6)	;how many things a page fetches at the same time, and how many of them from the same machine. The browser's settings
 (defun machine-of (a) (let ((x (ignore-errors (parse-address a)))) (princ-to-string (or (and x (address-host x)) ""))))
-(defun get-many (l addresses take &key (make #'identity) (patience 30) tick own)	;several at a time, each by a process that's told what to get and sends it back. TAKE: a function of the address and what was found. MAKE: what's done with what was found, by the process that fetched it, before TAKE gets it: so pictures are read on all processors. TICK: called now and then meanwhile. T, if all came; NIL, if it was stopped: then the connections are ended too, and nobody waits for them
+(defun get-many (l addresses take &key make (patience 30) tick own)	;several at a time, each by a process that's told what to get and sends it back. TAKE: a function of the address and what was found. MAKE: what's done with what was found, by the process that fetched it, before TAKE gets it, a function of that and the address: so pictures are read on all processors. TICK: called now and then meanwhile. T, if all came; NIL, if it was stopped: then the connections are ended too, and nobody waits for them
   (if (living-halted l) (return-from get-many nil))
   (let* ((left (remove-duplicates addresses :test #'equal :from-end t)) (doing 0) (box (kernel:make-mailbox "what a page asked for")) (over nil) (machines (make-hash-table :test #'equal)))
     (labels ((free-p (a) (< (gethash (machine-of a) machines 0) *from-one*))
 	     (next () (loop (let ((a (if (< doing *at-once*) (find-if #'free-p left) nil))) (if a (begin a) (return)))))
-	     (begin (a) (setq left (remove a left :test #'equal :count 1)) (incf (gethash (machine-of a) machines 0)) (incf doing) (kernel:process-run-function "Fetch" #'(lambda () (let ((f "It was stopped")) (unwind-protect (setq f (funcall make (get-one l a #'(lambda () over) patience own))) (kernel:send-message box (cons a f))))))))
+	     (begin (a) (setq left (remove a left :test #'equal :count 1)) (incf (gethash (machine-of a) machines 0)) (incf doing) (kernel:process-run-function "Fetch" #'(lambda () (let ((f "It was stopped")) (unwind-protect (setq f (let ((got (get-one l a #'(lambda () over) patience own))) (if make (funcall make got a) got))) (kernel:send-message box (cons a f))))))))
       (next)
       (loop (if (= doing 0) (return t))
 	    (multiple-value-bind (m there) (kernel:receive-message box 0.2)
@@ -36,6 +36,29 @@
 (defun stopped-p (l) (let ((b (living-box l))) (if b (loop (multiple-value-bind (m there) (kernel:receive-message b 0) (if (not there) (return (or (living-halted l) (eq (living-teller l) :stopped)))) (hear l m))) nil)))
 (defun get-now (l a &optional own) (let ((got "It was stopped")) (get-many l (list a) #'(lambda (a f) (declare (ignore a)) (setq got f)) :own own) got))
 (defun text-of-found (f) (if (found-p f) (values (decode (found-octets f) (found-parameter f "charset"))) nil))
+(defun page-origin (l) (origin-of (living-address l)))	;scripts.lisp
+(defun as-needed (l a) (if (member a (getf (living-more l) :fonts-asked) :test #'string=) (let ((mine (page-origin l))) #'(lambda (f) (as-font f mine))) #'as-picture))	;what's made of what was fetched from A
+(defun as-font (f mine)				;a face, or :NONE. MINE: the page's origin: another machine's font is only used if that one says it may be, as the standard has it
+  (if (or (not (found-p f)) (>= (found-status f) 400)) :none
+    (let* ((a (parse-address (found-address f))) (said (cdr (assoc "Access-Control-Allow-Origin" (found-headers f) :test #'string-equal))))
+      (if (or (null a) (member (address-scheme a) '("data" "file") :test #'string=) (string= (origin-of (found-address f)) mine) (and said (or (string= said "*") (string= said mine))))
+	(handler-case (kernel::read-face (formats:font-octets (found-octets f))) (error () :none)) :none))))
+(defvar *most-fonts* 300)			;that a page may bring
+(defun font-named (l a axes ask)		;see *FONT-AT*
+  (if (not (and a (may-ask-p l a))) :none
+    (let ((p (gethash a (living-pictures l))) (asked (getf (living-more l) :fonts-asked)))
+      (cond ((kernel::face-p p) (if axes (let ((key (cons a axes))) (or (gethash key (living-pictures l)) (setf (gethash key (living-pictures l)) (handler-case (kernel::face-at p axes) (error () p))))) p)) (p :none) ((not ask) nil) ((member a asked :test #'string=) nil) ((>= (length asked) *most-fonts*) :none)
+	    (t (push a (getf (living-more l) :fonts-asked)) (push a (getf (living-more l) :fonts-open)) (pushnew a (living-wanted l) :test #'equal) nil)))))
+(defun font-state-now (l w ask)			;how far the web-face W is; ASK: what's next of its sources is asked for
+  (dolist (s (web-face-sources w) :error)
+    (let ((v (if (eq (car s) :local) (or (web-paint::own-file (second s)) :none) (font-named l (second s) nil ask))))
+      (cond ((eq v :none)) (v (return :loaded)) (t (return (if (member (second s) (getf (living-more l) :fonts-asked) :test #'string=) :loading :unloaded)))))))
+(defun font-of-octets (l octets)		;a script's own: its address here, or NIL
+  (let ((face (if octets (handler-case (kernel::read-face (formats:font-octets octets)) (error () nil)) nil)) (a (format nil "font:~D" (incf (getf (living-more l) :font-count 0))))) (if face (progn (setf (gethash a (living-pictures l)) face) a) nil)))
+(defun settle-fonts (l)				;another finder, if the sheets have other fonts than before, or one has come: then all is laid out anew
+  (let* ((faces (if (living-styler l) (append (getf (living-more l) :own-fonts) (web-style:styler-fonts (living-styler l))) nil)) (open (getf (living-more l) :fonts-open)) (left (remove-if #'(lambda (a) (gethash a (living-pictures l))) open)))
+    (if (and (= (length left) (length open)) (let ((old (getf (living-more l) :fonts))) (and (= (length old) (length faces)) (every #'eq old faces)))) nil
+      (setf (getf (living-more l) :fonts-open) left (getf (living-more l) :fonts) (copy-list faces) (living-finder l) (page-font-finder :japanese (getf (living-more l) :japanese) :faces faces)))))
 (defun as-picture (f)
   (if (not (found-p f)) :none
     (handler-case
@@ -49,7 +72,7 @@
     (cond ((and s (string/= s "")) s) ((and set (string/= set "")) (let* ((s (string-left-trim '(#\Space #\Newline #\Tab) set)) (p (position-if #'(lambda (c) (find c '(#\Space #\Newline #\Tab))) s))) (string-right-trim "," (subseq s 0 p)))) (t nil))))
 (defun picture-named (l a)			;at a whole address: a PICTURE or NIL. One that isn't there yet is asked for
   (if (or (null a) (not (may-ask-p l a))) nil
-    (let ((p (gethash a (living-pictures l)))) (cond ((null p) (pushnew a (living-wanted l) :test #'equal) nil) ((eq p :none) nil) (t p)))))
+    (let ((p (gethash a (living-pictures l)))) (cond ((null p) (pushnew a (living-wanted l) :test #'equal) nil) ((web-paint::picture-p p) p) (t nil)))))
 (defun picture-for (l x)
   (if (stringp x) (picture-named l (join (living-base l) x))
     (let ((a (case (element-tag x) (:img (chosen-source x)) (:input (attribute x "src")) (:object (attribute x "data")) (:video (attribute x "poster")) (t nil)))) (if (and a (string/= a "")) (picture-named l (join (living-base l) a)) nil))))
@@ -66,14 +89,14 @@
 	  ((or (and (> (length type) 5) (string= (subseq type 0 5) "text/")) (member type '("application/json" "text/javascript" "application/javascript" "application/xml" "image/svg+xml") :test #'string=)) (page-of-text (text-of-found f)))
 	  (t (setf (living-trouble l) (format nil (kernel:tr "It's of a kind that isn't known here: ~A" :format) type)) (page-of-trouble l)))))
 (defun with-page (l f)				;what style, layout and paint ask for comes from here
-  (let ((*join* #'(lambda (a) (join (living-base l) a))) (*find-font* (living-finder l)) (*picture-size* #'(lambda (x) (let ((p (picture-for l x))) (if p (values (picture-wide p) (picture-high p)) (if (stringp x) nil (told-size x)))))) (*picture-of* #'(lambda (x) (picture-for l x)))) (funcall f)))
+  (let ((*join* #'(lambda (a) (join (living-base l) a))) (*find-font* #'(lambda (&rest what) (apply (living-finder l) what))) (web-paint::*font-at* #'(lambda (a axes ask) (font-named l a axes ask))) (*picture-size* #'(lambda (x) (let ((p (picture-for l x))) (if p (values (picture-wide p) (picture-high p)) (if (stringp x) nil (told-size x)))))) (*picture-of* #'(lambda (x) (picture-for l x)))) (funcall f)))
 (defun told-size (e)				;what its WIDTH and HEIGHT say, until it's there
   (flet ((n (name) (let ((v (attribute e name))) (if v (parse-integer v :junk-allowed t) nil)))) (let ((w (n "width")) (h (n "height"))) (if (and w h (> w 0) (> h 0)) (values w h) nil))))
 (defun style-page (l)
   (let ((d (living-document l)))
     (setf (living-styler l) (make-styler d (sheets-of d #'(lambda (a) (if (may-ask-p l a) (let ((f (gethash a (living-fetched l)))) (if (null f) (progn (setq f (get-now l a)) (setf (gethash a (living-fetched l)) f))) (if (and (found-p f) (< (found-status f) 400)) (text-of-found f) nil)) nil)) (living-base l) #'(lambda (b a) (or (join b a) ""))) :wide (living-wide l) :high (living-high l)))
     (style-document (living-styler l))))
-(defun lay-page (l) (let ((*instead* (instead-now l))) (setf (living-page l) (lay-out-page (living-document l) (living-wide l) (living-high l) (if *instead* nil (stamp-now l))))))
+(defun lay-page (l) (settle-fonts l) (let ((*instead* (instead-now l))) (setf (living-page l) (lay-out-page (living-document l) (living-wide l) (living-high l) (if *instead* nil (stamp-now l))))))
 (defun stamp-now (l)				;what's been laid out already is good as long as this is the same. A new one now and then: fonts are kept by styles that may be gone
   (let ((s (getf (living-more l) :stamp)) (for (list (living-wide l) (living-high l) (living-finder l) (living-document l))))
     (if (and s (equal for (car s)) (< (cddr s) 300)) (cdr s) (cdr (setf (getf (living-more l) :stamp) (cons for (cons nil 0)))))))	;translating.lisp
@@ -94,7 +117,7 @@
     (setf (living-base l) (living-address l) (living-document l) (if (found-p f) (document-from l f) (page-of-trouble l)))
     (let* ((d (living-document l)) (b (first (select "base[href]" d))) (title (first (select "title" d))) (html (first (select "html" d))) (lang (if html (attribute html "lang") nil)))
       (if b (let ((a (join (living-address l) (attribute b "href")))) (if a (setf (living-base l) a))))
-      (setf (getf (living-more l) :title) (if title (string-trim '(#\Space #\Newline) (substitute #\Space #\Newline (node-text title))) "") (living-title l) (getf (living-more l) :title) (living-finder l) (page-font-finder :japanese (and lang (>= (length lang) 2) (string-equal (subseq lang 0 2) "ja"))))
+      (setf (getf (living-more l) :title) (if title (string-trim '(#\Space #\Newline) (substitute #\Space #\Newline (node-text title))) "") (living-title l) (getf (living-more l) :title) (getf (living-more l) :japanese) (and lang (>= (length lang) 2) (string-equal (subseq lang 0 2) "ja")) (living-finder l) (page-font-finder :japanese (getf (living-more l) :japanese)))
       (get-many l (remove-if-not #'(lambda (a) (may-ask-p l a)) (mapcar #'(lambda (e) (join (living-base l) (attribute e "href"))) (select "link[rel~=stylesheet i][href]" d))) #'(lambda (a f) (setf (gethash a (living-fetched l)) f)) :patience 10 :tick (first-look l))
       (with-page l #'(lambda () (style-page l))))
     l))
@@ -146,15 +169,15 @@
     (setf (getf (living-more l) :shown-last) v)))
 (defun show-now (l &optional rough) (if (functionp (living-teller l)) (let ((v (page-view l (getf (living-more l) :scale) rough))) (setf (living-title l) (title-as-shown l)) (say l (list :view (as-changed l v) l)) (ask-more l))))
 (defun early-look (l d)			;D, the page as its text has it, is shown by a process of its own, till the scripts of L are so far that L can show itself. Pictures come and the size changes meanwhile, whatever the scripts are busy with
-  (let ((l2 (make-living :address (living-address l) :base (living-base l) :document d :finder (living-finder l) :wide (living-wide l) :high (living-high l) :box (kernel:make-mailbox "a first look") :mode (living-mode l) :from (living-from l) :fetched (make-hash-table :test #'equal) :more (list :scale (getf (living-more l) :scale) :window (getf (living-more l) :window) :way :no :title (let ((e (first (select "title" d)))) (if e (string-trim '(#\Space #\Newline) (substitute #\Space #\Newline (node-text e))) ""))))) (had (list nil)))	;HAD: a list of the pictures that it has, always a finished one
+  (let ((l2 (make-living :address (living-address l) :base (living-base l) :document d :finder (living-finder l) :wide (living-wide l) :high (living-high l) :box (kernel:make-mailbox "a first look") :mode (living-mode l) :from (living-from l) :fetched (make-hash-table :test #'equal) :more (list :scale (getf (living-more l) :scale) :window (getf (living-more l) :window) :way :no :japanese (getf (living-more l) :japanese) :title (let ((e (first (select "title" d)))) (if e (string-trim '(#\Space #\Newline) (substitute #\Space #\Newline (node-text e))) ""))))) (had (list nil)))	;HAD: a list of the pictures that it has, always a finished one
     (setf (getf (living-more l) :early-pictures) had)
     (maphash #'(lambda (a f) (setf (gethash a (living-fetched l2)) f)) (living-fetched l))
     (dolist (e (select "link[rel~=stylesheet i][href]" d)) (let ((a (join (living-base l) (attribute e "href")))) (if (gethash a (living-fetched l2)) nil (setf (gethash a (living-fetched l2)) "Not yet"))))	;a sheet that's late counts as empty for now
-    (setf (living-teller l2) #'(lambda (m) (if (and (eq (car m) :view) (eq (getf (living-more l) :early) l2)) (progn (setf (car had) (loop for a being the hash-keys of (living-pictures l2) using (hash-value p) if (web-paint::picture-p p) collect (cons a p))) (setf (living-title l) (living-title l2)) (say l (list :view (second m) l :early))))) (getf (living-more l) :early) l2)
+    (setf (living-teller l2) #'(lambda (m) (if (and (eq (car m) :view) (eq (getf (living-more l) :early) l2)) (progn (setf (car had) (loop for a being the hash-keys of (living-pictures l2) using (hash-value p) if (and (stringp a) (or (web-paint::picture-p p) (kernel::face-p p))) collect (cons a p))) (setf (living-title l) (living-title l2)) (say l (list :view (second m) l :early))))) (getf (living-more l) :early) l2)
     (kernel:process-run-function "First look" #'(lambda () (block looking (handler-bind ((error #'(lambda (c) (declare (ignore c)) (return-from looking nil)))) (sleep 0.1) (if (over-p l2) nil (progn (with-page l2 #'(lambda () (style-page l2))) (live-on l2)))))))))
 (defun over-p (l) (stopped-p l) (eq (living-teller l) :stopped))
 (defun early-pictures (l)			;what the early look has fetched needn't be fetched again, nor vanish meanwhile
-  (dolist (x (car (shiftf (getf (living-more l) :early-pictures) nil))) (if (gethash (car x) (living-pictures l)) nil (setf (gethash (car x) (living-pictures l)) (cdr x)))))
+  (dolist (x (car (shiftf (getf (living-more l) :early-pictures) nil))) (if (gethash (car x) (living-pictures l)) nil (progn (setf (gethash (car x) (living-pictures l)) (cdr x)) (if (kernel::face-p (cdr x)) (dirty l :places))))))
 (defun early-over (l) (let ((l2 (shiftf (getf (living-more l) :early) nil))) (if l2 (tell-page l2 :stop))))
 (defun live (l)
   (say l (list :saying (format nil (kernel:tr "Fetching ~A" :format) (living-address l))))
@@ -172,7 +195,7 @@
       ((living-wanted l) (let ((n 0) (from (get-internal-real-time)) (all (length (living-wanted l))) (asked (reverse (shiftf (living-wanted l) nil))) (late nil))
 	 (get-many l asked
 	   #'(lambda (a f) (setf (gethash a (living-pictures l)) (if (stringp f) :none f) late t) (incf n) (say l (list :saying (format nil (kernel:tr "~D of ~D pictures" :format) n all))))
-	   :patience 15 :make #'as-picture
+	   :patience 15 :make #'(lambda (f a) (funcall (as-needed l a) f))
 	   :tick #'(lambda ()		;what's come is shown each second, and another size at once
 		     (cond ((getf (living-more l) :new) (setf (getf (living-more l) :new) nil late nil) (with-page l #'(lambda () (style-page l))) (show-now l t) (setq from (get-internal-real-time)))
 			   ((and (or late (getf (living-more l) :words)) (< n all) (> (- (get-internal-real-time) from) internal-time-units-per-second)) (setq late nil) (setf (getf (living-more l) :words) nil) (show-now l) (setq from (get-internal-real-time))))))
