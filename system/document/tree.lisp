@@ -10,7 +10,7 @@
   (templates nil) (head nil) (form nil) (frames-ok t) (foster nil) (scripting nil) (context nil) (fixed nil)
   (cells nil)				;characters in a table, till it's known what they are: (string from to), the latest first
   (parent nil) (before nil) (pieces nil)	;text that isn't in the tree yet, where it goes, and its pieces, the latest first
-  (skip nil) (script nil) (came nil) (shown nil) (over nil))	;SKIP: a newline just after <pre>. SCRIPT: called with a script element that's complete. CAME: with an element that brings something with it, such as an <iframe>, as soon as it's in the tree. SHOWN: whether there's a <selectedcontent>
+  (skip nil) (script nil) (came nil) (made nil) (shown nil) (over nil))	;MADE: called with an element that may be of a page's own kind, before it's in the tree; it gives that or another. SKIP: a newline just after <pre>. SCRIPT: called with a script element that's complete. CAME: with an element that brings something with it, such as an <iframe>, as soon as it's in the tree. SHOWN: whether there's a <selectedcontent>
 (defconstant +deepest+ 512)			;the tree gets no deeper: what's further in is put beside. As in other browsers
 (defconstant +most-open+ 4096)			;and this many may be open at once
 (defconstant +most-formats+ 64)
@@ -65,7 +65,7 @@
     (if (and (element-p target) (node-contents target)) (values (node-contents target) nil)
       (if (and (null over) (null before) (> (b-depth b) +deepest+) (> (depth-of target) +deepest+)) (values (node-parent target) nil) (values target before)))))
 (defun depth-of (n) (let ((k 0)) (declare (fixnum k)) (loop (setq n (node-parent n)) (if (null n) (return k)) (incf k))))
-(defun put-element (b e) (multiple-value-bind (parent before) (place b) (if (and (document-p parent) (root-element parent)) nil (link-node e parent before))) e)
+(defun put-element (b e) (multiple-value-bind (parent before) (place b) (if (or (and (document-p parent) (root-element parent)) (and (node-custom e) (or (node-parent e) (do ((p parent (node-parent p))) ((null p) nil) (if (eq p e) (return t)))))) nil (link-node e parent before))) e)	;a page's constructor may have put E somewhere itself, even around PARENT
 
 (defun flush-text (b)				;all the text that has come goes in, as one node, or into the one that's there
   (let ((pieces (b-pieces b)))
@@ -87,8 +87,14 @@
 	       (setf (b-parent b) parent (b-before b) before) (push (list string from to) (b-pieces b)))))))
 (defun put-comment (b &optional parent) (multiple-value-bind (p before) (if parent (values parent nil) (place b)) (link-node (if (eq (tk-target b) :comment) (new-comment (tk-text b)) (new-processing (tk-target b) (tk-text b))) p before)))
 
-(defun new-one (b name space attributes) (declare (ignore b)) (element-of name space attributes))
-(defun insert-tag (b) (if (eq (name-key (tk-name b)) :selectedcontent) (setf (b-shown b) t)) (let ((e (new-one b (tk-name b) :html (tk-attributes b)))) (put-element b e) (push-element b e) (if (and (b-came b) (member (node-tag e) '(:iframe :frame :object :img :link))) (funcall (b-came b) e)) e))	;an element for the token, in the tree and open
+(defun new-one (b name space attributes)
+  (let ((e (element-of name space attributes)))
+    (if (eq space :html)
+      (let ((is (and attributes (is-in attributes))))
+	(if is (setf (node-custom e) (make-custom :is is)))
+	(if (and (b-made b) (or is (and (null (name-key name)) (find #\- (name-text name))))) (progn (flush-text b) (funcall (b-made b) e)) e))
+      e)))
+(defun insert-tag (b) (if (eq (name-key (tk-name b)) :selectedcontent) (setf (b-shown b) t)) (let ((e (new-one b (tk-name b) :html (tk-attributes b)))) (put-element b e) (push-element b e) (if (and (b-came b) (or (node-custom e) (member (node-tag e) '(:iframe :frame :object :img :link)))) (funcall (b-came b) e)) e))	;an element for the token, in the tree and open
 (defun insert-plain (b text) (let ((e (new-one b (know-name text) :html nil))) (put-element b e) (push-element b e)))
 (defun know-name (text) (name-in *known* (hash-of text) text 0 (length text) nil))
 (defun insert-void (b) (insert-tag b) (pop-element b) (setf (tk-closed b) nil))
@@ -512,9 +518,9 @@
 (defun run-reader (b)
   (loop (if (b-over b) (return)) (let ((kind (next-token b))) (if (null kind) (return)) (take-token b kind) (if (eq kind :over) (progn (setf (b-over b) t) (return)))))
   (if (b-over b) (progn (flush-text b) (if (b-shown b) (do-nodes (n (b-document b)) (if (and (element-p n) (eq (node-tag n) :select)) (show-chosen n)))))) b)
-(defun make-reader (&key scripting errors script came encoding)
-  "A reader for a page that comes in pieces: FEED it, then FINISH. READER-DOCUMENT is the tree as far as it has come. ERRORS: whether to note what's broken. SCRIPTING: whether scripts run, so that <noscript> is only text; SCRIPT is called with each script element when it's complete, CAME with each <iframe>, <frame>, <object>, <img> and <link> when it's in the tree."
-  (let ((d (new-document :encoding encoding))) (make-builder :document d :names (document-names d) :noting errors :scripting scripting :script script :came came)))
+(defun make-reader (&key scripting errors script came made encoding)
+  "A reader for a page that comes in pieces: FEED it, then FINISH. READER-DOCUMENT is the tree as far as it has come. ERRORS: whether to note what's broken. SCRIPTING: whether scripts run, so that <noscript> is only text; SCRIPT is called with each script element when it's complete, CAME with each <iframe>, <frame>, <object>, <img>, <link> and element of a page's own kind when it's in the tree, MADE with the last before they're in it."
+  (let ((d (new-document :encoding encoding))) (make-builder :document d :names (document-names d) :noting errors :scripting scripting :script script :came came :made made)))
 (defun reader-document (reader) (b-document reader))
 (defun reader-errors (reader) (nreverse (mapcar #'(lambda (e) (cons (car e) (cdr e))) (tk-errors reader))))	;((what . place) ...), the place counted in characters
 (defun feed (reader text &optional (from 0) (to (length text)))

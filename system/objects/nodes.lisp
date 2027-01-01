@@ -17,7 +17,7 @@
   (let ((name (format nil "HTML~AElement" (car x)))) (if (iface-p* name) (dolist (k (cdr x)) (setf (gethash k *html-ifaces*) name)))))
 (defvar *plain-tags* '("abbr" "acronym" "address" "article" "aside" "b" "basefont" "bdi" "bdo" "big" "center" "cite" "code" "dd" "dfn" "dt" "em" "figcaption" "figure" "footer" "header" "hgroup" "i" "kbd" "main" "mark" "nav" "nobr" "noembed" "noframes" "noscript" "plaintext" "rb" "rp" "rt" "rtc" "ruby" "s" "samp" "search" "section" "small" "strike" "strong" "sub" "summary" "sup" "tt" "u" "var" "wbr"))
 (defmethod kind-of ((n node))
-  (cond ((element-p n) (case (element-space n) (:html (or (gethash (element-tag n) *html-ifaces*) (if (or (member (element-name n) *plain-tags* :test #'string=) (find #\- (local-name n))) "HTMLElement" "HTMLUnknownElement"))) (:svg (if (string= (local-name n) "svg") "SVGSVGElement" "SVGElement")) (t "Element")))
+  (cond ((element-p n) (case (element-space n) (:html (if (failed-p n) "HTMLUnknownElement" (or (gethash (element-tag n) *html-ifaces*) (if (or (member (element-name n) *plain-tags* :test #'string=) (element-kind-name-p (local-name n))) "HTMLElement" "HTMLUnknownElement")))) (:svg (if (string= (local-name n) "svg") "SVGSVGElement" "SVGElement")) (t "Element")))
 	((attr-p n) "Attr") ((cdata-p n) "CDATASection") ((text-p n) "Text") ((processing-p n) "ProcessingInstruction") ((comment-p n) "Comment") ((document-p n) (if (eq (document-kind n) :xml) "XMLDocument" "Document")) ((doctype-p n) "DocumentType") ((shadow-root-p n) "ShadowRoot") (t "DocumentFragment")))
 
 ;;;; Names and namespaces
@@ -113,15 +113,17 @@
 (defun all-nodes-in (n) (let ((l nil)) (dolist (x (nodes-in n) (nreverse l)) (push x l) (if (and (element-p x) (element-shadow x)) (dolist (y (all-nodes-in (element-shadow x))) (push y l))))))	;those of shadow roots too
 (defun nodes-in (n) (let ((l (list n))) (if (branch-p n) (do-nodes (x n) (push x l))) (nreverse l)))	;N, and all below it
 (defun take-out (n &key quiet)			;out of its tree
-  (let* ((p (node-parent n)) (before (node-previous n)) (after (node-next n)) (document (owner-document n)) (ranges (live-ranges)) (connected (in-page-p n)))
+  (let* ((p (node-parent n)) (before (node-previous n)) (after (node-next n)) (document (owner-document n)) (ranges (live-ranges)) (connected (in-page-p n)) (told (and (realm-customs (this-realm)) (connected-p n))))
     (if p
       (progn
 	(if ranges (let ((k (place-in-parent n))) (dolist (r ranges) (range-without r n p k)))) (iterators-without n)
 	(remove-node n) (owned n document)
 	(if quiet nil (progn (note-change :childlist p :removed (list n) :previous before :next after) (if (and (observing-p) (branch-p n)) (keep-watching n p))))
+	(if (realm-customs (this-realm)) (progn (customs-gone n told) (controls-may-change n)))
 	(incf (realm-version (this-realm))) (if connected (progn (host-call :changed :tree p) (dolist (x (all-nodes-in n)) (if (element-p x) (left-page x)))))
 	(if (and (element-p p) (element-shadow p)) (slot-told (slot-named (element-shadow p) (slot-word n))))))
     n))
+(defun controls-may-change (n) (if (some #'(lambda (x) (and (element-p x) (or (member (element-tag x) '(:form :legend)) (and (element-tag x) (attribute x "form"))))) (nodes-in n)) (look-at-controls)))
 (defun slot-word (n) (or (if (element-p n) (attribute n "slot") nil) ""))
 (defun slot-told (slot) (if (and slot (not (in-card slot :told))) (progn (setf (in-card slot :told) t) (js:add-job #'(lambda () (setf (in-card slot :told) nil) (fire slot "slotchange" :bubbles t))))))	;once, when the script is done
 (defun keep-watching (n p) (declare (ignore n p)) nil)
@@ -136,6 +138,7 @@
 	  (if (document-p (whole-top parent)) nil (owned (whole-top parent) document))
 	  (if quiet nil (note-change :childlist parent :added l :previous previous :next before)))
 	(changed :tree parent)
+	(if (realm-customs (this-realm)) (progn (customs-came l) (mapc #'controls-may-change l)))
 	(if (in-page-p parent) (dolist (x (loop for c in l append (all-nodes-in c))) (if (and (element-p x) (in-page-p x)) (came-in x))) nil)
 	(if (and (element-p parent) (element-shadow parent)) (dolist (c l) (slot-told (slot-of c)))) (if (element-p parent) (children-changed parent))))
     n))
@@ -154,6 +157,10 @@
 	      ((element-p n) (element-check))
 	      ((doctype-p n) (if (or (has #'doctype-p) (if child (element-before child) (has #'element-p))) (refuse "HierarchyRequestError" "A document has one doctype, before its element"))))))))
 (defun insert-before (n parent child) (check-insert n parent child) (let ((child (if (eq child n) (node-next n) child))) (if (fragment-p n) nil (adopt n (owner-document parent))) (put-in n parent child)) n)
+(defun move-before (n parent child)		;as INSERT-BEFORE, but N stays in the page all the while
+  (if (eq (whole-top n) (whole-top parent)) nil (refuse "HierarchyRequestError" "It's in another tree"))
+  (if (or (element-p n) (and (leaf-p n) (not (doctype-p n)))) nil (refuse "HierarchyRequestError" "That can't be moved"))
+  (let ((*moving* t)) (insert-before n parent child) nil))
 (defun replace-child (new old parent)
   (if (branch-p parent) nil (refuse "HierarchyRequestError" "Nothing can be put into that")) (if (inside-with-hosts-p parent new) (refuse "HierarchyRequestError" "It would be inside itself")) (if (eq (node-parent old) parent) nil (refuse "NotFoundError" "The child isn't there")) (check-insert new parent old t)
   (let* ((after (if (eq (node-next old) new) (node-next new) (node-next old))) (previous (node-previous old)) (l (if (fragment-p new) (children new) (list new))) (gone (node-parent old)))
@@ -164,7 +171,7 @@
   (let ((gone (children parent)) (new (cond ((null n) nil) ((fragment-p n) (children n)) (t (list n)))))
     (dolist (c gone) (take-out c :quiet t)) (if n (put-in n parent nil :quiet t))
     (if (or gone new) (note-change :childlist parent :added new :removed gone)) (if (and (null n) (element-p parent)) (children-changed parent))))
-(defun adopt (n document) (if (node-parent n) (take-out n)) (if (eq (owner-document n) document) n (progn (if (attr-p n) (setf (in-card n :owner) document) (owned n document)) n)))
+(defun adopt (n document) (if (node-parent n) (take-out n)) (let ((old (owner-document n))) (if (eq old document) n (progn (if (attr-p n) (setf (in-card n :owner) document) (owned n document)) (if (realm-customs (this-realm)) (customs-adopted n old document)) n))))
 (defun set-data (n new) (replace-data n 0 (leaf-size n) new))
 (defun replace-data (n offset count new)	;in units
   (let* ((old (data n)) (u (units old)) (size (length u)))
@@ -180,7 +187,7 @@
 (defun set-text (n s) (cond ((leaf-p n) (set-data n (or s ""))) ((attr-p n) (setf (attr-text n) (or s ""))) ((or (element-p n) (fragment-p n)) (replace-all (if (or (null s) (string= s "")) nil (text-node s)) n)) (t nil)))
 (defun copy-of (n deep)				;cloneNode
   (let ((new (cond ((attr-p n) (new-attr (attr-name n) nil (attr-text n))) ((cdata-p n) (new-cdata (data n))) ((document-p n) (let ((d (copy-node n nil))) (setf (document-kind d) (document-kind n)) d))
-		   (t (let ((c (copy-node n nil))) (if (element-p n) (copied n c)) c)))))
+		   (t (let ((c (copy-node n nil))) (if (element-p n) (progn (copied n c) (if (and (element-custom n) (custom-is (element-custom n))) (setf (element-custom c) (make-custom :is (custom-is (element-custom n))))))) c)))))
     (owned new (if (document-p n) new (owner-document n)))
     (if (and deep (branch-p n)) (do-children (c n) (web-document::link-node (copy-of c t) new nil)))
     (if (and deep (element-p n) (element-contents n)) (do-children (c (element-contents n)) (web-document::link-node (copy-of c t) (element-contents new) nil)))
@@ -210,7 +217,7 @@
   (:get "childNodes" (n) (list-for n :children #'(lambda () (live-list n #'(lambda () (children n)))))) (:get "firstChild" (n) (node-first n)) (:get "lastChild" (n) (node-last n)) (:get "previousSibling" (n) (node-previous n)) (:get "nextSibling" (n) (node-next n))
   (:get "nodeValue" (n) (cond ((leaf-p n) (data n)) ((attr-p n) (attr-text n)) (t nil))) (:set "nodeValue" (n v) (cond ((leaf-p n) (set-data n (or v ""))) ((attr-p n) (setf (attr-text n) (or v "")))))
   (:get "textContent" (n) (cond ((leaf-p n) (data n)) ((attr-p n) (attr-text n)) ((or (document-p n) (doctype-p n)) nil) (t (node-text n)))) (:set "textContent" (n v) (set-text n v))
-  (:op "normalize" (n) (normalize n)) (:op "cloneNode" (n deep) (copy-of n deep)) (:op "isEqualNode" (n other) (and other (equal-nodes-p n other))) (:op "isSameNode" (n other) (eq n other))
+  (:op "normalize" (n) (normalize n)) (:op "cloneNode" (n deep) (let ((c (copy-of n deep))) (if (and (realm-customs (this-realm)) (not (inert-p n))) (upgrade-all c)) c)) (:op "isEqualNode" (n other) (and other (equal-nodes-p n other))) (:op "isSameNode" (n other) (eq n other))
   (:op "compareDocumentPosition" (n other) (position-to n other)) (:op "contains" (n other) (and other (inside-p other n)))
   (:op "lookupPrefix" (n space) (if (or (null space) (string= space "")) nil (let ((e (naming-element n))) (and e (prefix-in e space))))) (:op "lookupNamespaceURI" (n prefix) (space-in n (if (same prefix "") nil prefix))) (:op "isDefaultNamespace" (n space) (equal (space-in n nil) (if (same space "") nil space)))
   (:op "insertBefore" (n new child) (insert-before new n child)) (:op "appendChild" (n new) (insert-before new n nil)) (:op "replaceChild" (n new old) (replace-child new old n)) (:op "removeChild" (n old) (if (eq (node-parent old) n) (take-out old) (refuse "NotFoundError" "The child isn't there"))))
@@ -262,7 +269,7 @@
   (:op "getElementsByClassName" (n names) (list-for n (list :class names) #'(lambda () (live-list n (let ((l (words-of names)) (fold (not (eq (document-mode (owner-document n)) :quirks)))) #'(lambda () (if l (elements-below n #'(lambda (e) (let ((v (attribute e "class"))) (and v (every #'(lambda (w) (web-document::has-word (coerce v 'simple-string) w (not fold))) l))))) nil))) "HTMLCollection")))))
 (define-mixed ("Document" "DocumentFragment" "Element")
   (:get "children" (n) (list-for n :elements #'(lambda () (live-list n #'(lambda () (element-children n)) "HTMLCollection")))) (:get "firstElementChild" (n) (do-children (c n nil) (if (element-p c) (return c)))) (:get "lastElementChild" (n) (do ((c (node-last n) (node-previous c))) ((null c) nil) (if (element-p c) (return c)))) (:get "childElementCount" (n) (length (element-children n)))
-  (:op "prepend" (n &rest l) (insert-before (nodes-given l (owner-document n)) n (node-first n))) (:op "append" (n &rest l) (insert-before (nodes-given l (owner-document n)) n nil))
+  (:op "moveBefore" (n new child) (move-before new n child)) (:op "prepend" (n &rest l) (insert-before (nodes-given l (owner-document n)) n (node-first n))) (:op "append" (n &rest l) (insert-before (nodes-given l (owner-document n)) n nil))
   (:op "replaceChildren" (n &rest l) (let ((f (nodes-given l (owner-document n)))) (check-insert f n nil) (if (and (not (fragment-p f)) (node-parent f)) (take-out f)) (replace-all f n)))
   (:op "querySelector" (n s) (searched n s #'select-first)) (:op "querySelectorAll" (n s) (fixed-list (searched n s #'select))))
 (define-mixed ("Document" "DocumentFragment") (:op "getElementById" (n id) (if (string= id "") nil (element-by-id n id))))

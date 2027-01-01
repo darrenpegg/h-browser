@@ -87,6 +87,7 @@
 			 ((string= name "nth-child") (incf weight 1000) (setq test (nth-test c nil nil))) ((string= name "nth-last-child") (incf weight 1000) (setq test (nth-test c t nil)))
 			 ((string= name "nth-of-type") (incf weight 1000) (setq test (nth-test c nil t))) ((string= name "nth-last-of-type") (incf weight 1000) (setq test (nth-test c t t)))
 			 ((string= name "lang") (incf weight 1000) (let ((l (inside #'(lambda () (if (member (now) '(#\" #\')) (quoted) (word)))))) (setq test #'(lambda (e) (in-language e l)))))
+			 ((string= name "state") (incf weight 1000) (let ((l (inside #'word))) (setq test #'(lambda (e) (let ((c (node-custom e))) (and c (member l (custom-states c) :test #'string=) t))))))
 			 ((string= name "dir") (incf weight 1000) (let ((way (inside #'word))) (setq test #'(lambda (e) (string-equal way (direction-of e))))))
 			 (t (wrong (format nil ":~A() isn't known" name)))))
 		 (if (member name '("before" "after" "first-line" "first-letter") :test #'string=) (progn (setf (compound-part c) (part-named name)) (incf weight) (return-from pseudo nil))
@@ -150,7 +151,7 @@
 (defun previous-element (e) (let ((x (node-previous e))) (loop (if (or (null x) (element-p x)) (return x)) (setq x (node-previous x)))))
 (defun parent-element (e) (let ((p (node-parent e))) (if (element-p p) p nil)))
 (defun in-language (e lang) (loop (if (null e) (return nil)) (let ((l (or (attribute e "lang") (attribute e "xml:lang")))) (if l (return (and (>= (length l) (length lang)) (string-equal l lang :end1 (length lang)) (or (= (length l) (length lang)) (eql (char l (length lang)) #\-)))))) (setq e (parent-element e))))
-(defun control-p (e) (member (node-tag e) '(:button :input :select :textarea :optgroup :option :fieldset)))
+(defun control-p (e) (or (member (node-tag e) '(:button :input :select :textarea :optgroup :option :fieldset)) (let ((c (node-custom e))) (and c (custom-control c)))))
 (defun disabled-p (e)
   (and (control-p e)
        (or (attribute e "disabled") (and (eq (node-tag e) :option) (let ((p (parent-element e))) (and p (eq (node-tag p) :optgroup) (attribute p "disabled"))))
@@ -168,9 +169,9 @@
 	(cons "visited" #'(lambda (e) (declare (ignore e)) nil)) (cons "hover" #'(lambda (e) (state-of e :hover))) (cons "active" #'(lambda (e) (state-of e :active))) (cons "focus" #'(lambda (e) (state-of e :focus))) (cons "focus-visible" #'(lambda (e) (and (state-of e :focus) (control-p e))))
 	(cons "focus-within" #'(lambda (e) (or (state-of e :focus) (and *state-of* (do-nodes (n e nil) (if (and (element-p n) (state-of n :focus)) (return t))))))) (cons "placeholder-shown" #'(lambda (e) (and (member (node-tag e) '(:input :textarea)) (attribute e "placeholder") (member (or (state-of e :value) (if (eq (node-tag e) :textarea) (node-text e) "")) '("") :test #'string=) t)))
 	(cons "target" #'(lambda (e) (let ((d (node-document e))) (and d (eq (document-aim d) e)))))))
-(dolist (n '("focus-within" "focus-visible" "target-within" "placeholder-shown" "indeterminate" "default" "valid" "invalid" "user-valid" "user-invalid" "in-range" "out-of-range" "autofill" "-webkit-autofill" "modal" "popover-open" "open" "fullscreen" "playing" "paused" "current" "past" "future" "local-link" "picture-in-picture" "state"))
+(dolist (n '("focus-within" "focus-visible" "target-within" "placeholder-shown" "indeterminate" "default" "valid" "invalid" "user-valid" "user-invalid" "in-range" "out-of-range" "autofill" "-webkit-autofill" "modal" "popover-open" "open" "fullscreen" "playing" "paused" "current" "past" "future" "local-link" "picture-in-picture"))
   (setq *plain-tests* (append *plain-tests* (list (cons n #'(lambda (e) (declare (ignore e)) nil))))))
-(setq *plain-tests* (append *plain-tests* (list (cons "host" #'(lambda (e) (and *host* (eq e *host*)))) (cons "defined" #'(lambda (e) (and (node-tag e) t))) (cons "read-write" #'(lambda (e) (and (member (node-tag e) '(:input :textarea)) (not (attribute e "readonly")) (not (disabled-p e))))) (cons "read-only" #'(lambda (e) (not (and (member (node-tag e) '(:input :textarea)) (not (attribute e "readonly")) (not (disabled-p e)))))))))
+(setq *plain-tests* (append *plain-tests* (list (cons "host" #'(lambda (e) (and *host* (eq e *host*)))) (cons "defined" #'defined-p) (cons "read-write" #'(lambda (e) (and (member (node-tag e) '(:input :textarea)) (not (attribute e "readonly")) (not (disabled-p e))))) (cons "read-only" #'(lambda (e) (not (and (member (node-tag e) '(:input :textarea)) (not (attribute e "readonly")) (not (disabled-p e)))))))))
 
 ;;; ---- matching
 (defvar *quirks* nil)				;whether classes and ids are the same in any case: in an old page they are

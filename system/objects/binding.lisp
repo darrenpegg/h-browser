@@ -22,7 +22,7 @@
 ;;;; A thing: what a guest stands for, and what's kept with it
 (defstruct (platform (:copier nil)) (mirror nil))	;what isn't a node, but has an object of its own too
 (defstruct (card (:copier nil)) iface (listeners nil) (more nil))	;a guest's MORE. MORE: a plist
-(defstruct (realm (:copier nil) (:constructor make-realm-struct)) engine protos makers own document window (host nil) (tasks nil) (timers nil) (clock 0) (version 0) (more nil))	;one engine's: PROTOS and MAKERS go by an interface's number
+(defstruct (realm (:copier nil) (:constructor make-realm-struct)) engine protos makers own document window (host nil) (tasks nil) (timers nil) (clock 0) (version 0) (customs nil) (more nil))	;CUSTOMS: the page's own kinds of elements, once there are any: see custom.lisp. one engine's: PROTOS and MAKERS go by an interface's number
 (defstruct (window (:include platform) (:copier nil)) (card nil) (event nil) (more nil))	;what the global object stands for
 (defmacro this-realm () '(js:engine-host js:*engine*))
 (defun card (x) (if (window-p x) (window-card x) (js:guest-more (mirror x))))
@@ -45,6 +45,18 @@
 (defun iface-of (v) (cond ((and (js:guest-p v) (card-p (js:guest-more v))) (card-iface (js:guest-more v))) ((eq v (js:our :global)) (iface "Window")) (t nil)))
 (defun value-for (v iface)			;what V, a script's THIS or an argument, stands for, if it has that interface; else NIL
   (let ((x (iface-of v))) (if (and x (is-a x iface)) (thing-of v) nil)))
+
+;;;; What a page's own kinds of elements are told. That waits until what a script has asked for is done: HTML, 4.13.7
+(defvar *queue* nil)				;(elements), the last first, that have been told something in what's being done now; NIL if no script has asked for it
+(defmacro with-reactions (&body body) `(call-with-reactions #'(lambda () ,@body)))
+(defun call-with-reactions (f)
+  (let* ((q (list nil)) (v (js:with-caught (e) (let ((*queue* q)) (funcall (the function f))) (progn (invoke-reactions q) (js:js-throw e))))) (if (car q) (invoke-reactions q)) v))
+(defun reacting (f) (if f #'(lambda (&rest l) (if (realm-customs (this-realm)) (call-with-reactions #'(lambda () (apply (the function f) l))) (apply (the function f) l))) nil))
+(defvar *reacting* '("Node" "Element" "Document" "DocumentFragment" "ShadowRoot" "CharacterData" "DocumentType" "Attr" "NamedNodeMap" "DOMTokenList" "DOMStringMap" "Range" "Selection" "CSSStyleDeclaration" "HTMLOptionsCollection" "CustomElementRegistry"))
+(defun reacts-p (iface name)			;whether that may change the tree. Most names of what only looks say so
+  (let ((k (iface-name iface)))
+    (and (or (member k *reacting* :test #'string=) (and (> (length k) 7) (string= "Element" k :start2 (- (length k) 7)))) (not (member name '("click" "focus" "blur" "item" "contains" "closest" "matches" "submit" "requestSubmit") :test #'string=))
+	 (notany #'(lambda (w) (and (> (length name) (length w)) (string= w name :end2 (length w)) (upper-case-p (char name (length w))))) '("get" "has" "query" "is" "lookup" "compare" "check" "report" "element" "scroll")))))
 
 ;;;; What's thrown
 (defstruct (dom-exception (:include platform) (:copier nil)) (name "Error") (text ""))
@@ -224,7 +236,7 @@
 	 (destructuring-bind (name type &key only static extra) (cdr m)
 	   (let* ((handler (handler-type-p type)) (known (known-type type)) (get (ours iface :get name)) (set (if (and only (not (ours iface :set name))) nil (ours iface :set name))) (free (assoc :legacyunforgeable extra)))
 	     (if handler (let ((event (intern (string-upcase (subseq name 2)) "KEYWORD"))) (declare (ignorable event)) (setq get #'(lambda (x) (handler-of x (subseq name 2))) set (or set #'(lambda (x v) (setf (handler-of x (subseq name 2)) v))) known :any)))
-	     (multiple-value-bind (g s) (reflected iface name known extra) (if get nil (setq get g)) (if (or set only) nil (setq set s)))
+	     (multiple-value-bind (g s) (reflected iface name known extra) (if get nil (setq get g)) (if (or set only) nil (setq set s)) (if (and set (not handler) (reacts-p iface name)) (setq set (reacting set))))
 	     (let ((put (second (assoc :putforwards extra))))
 	       (if get
 		 (push (list (if static :static-accessor (if free :own :accessor)) name
@@ -238,6 +250,7 @@
 	   (if (member key seen :test #'equal) nil
 	     (progn (push key seen)
 		    (let* ((all (remove-if-not #'(lambda (x) (and (eq (first x) :operation) (string= (second x) name) (eq (getf (nthcdr 4 x) :static) static))) (iface-members iface))) (f (ours iface (if static :static :op) name)) (l (mapcar #'(lambda (x) (let ((a (ready-arguments (fourth x)))) (list a (least a) (known-type (third x))))) all)))
+		      (if (and f (not static) (reacts-p iface name)) (setq f (reacting f)))
 		      (if f (push (list (if static :static (if (assoc :legacyunforgeable (getf (nthcdr 4 m) :extra)) :own-method :method)) name (operation-code iface name f l static) (reduce #'min (mapcar #'second l))) out)))))))
 	(:text (let ((get (or (ours iface :text) (and (second m) (or (ours iface :get (second m)) (reflected iface (second m) :usvstring (getf (cdr (assoc-attribute iface (second m))) :extra))))))) (if get (push (list :method "toString" #'(lambda (fn this &rest l) (declare (ignore fn l)) (js-text (or (funcall (the function get) (self-for this iface)) ""))) 0) out))))
 	(:iterable (push (list :iterable) out)) (:pairs (if (ours iface :pairs) (push (list :pairs (known-type (second m)) (known-type (third m))) out))) (:setlike (if (ours iface :pairs) (push (list :pairs (known-type (second m)) (known-type (second m)) t) out)))
@@ -249,7 +262,7 @@
 
 ;;; what's like a list or a map
 (defun make-rules-for (iface)
-  (let* ((item (ours-above iface :item)) (size (ours-above iface :size)) (named (ours-above iface :named)) (names (ours-above iface :names)) (put-item (ours-above iface :put-item)) (put-named (ours-above iface :put-named)) (drop-named (ours-above iface :drop-named)) (over (string= (iface-name iface) "DOMStringMap")) (quiet (or (string= (iface-name iface) "HTMLCollection") (string= (iface-name iface) "HTMLFormControlsCollection") (string= (iface-name iface) "NamedNodeMap") (string= (iface-name iface) "HTMLOptionsCollection"))) (map (or named put-named)))
+  (let* ((item (ours-above iface :item)) (size (ours-above iface :size)) (named (ours-above iface :named)) (names (ours-above iface :names)) (put-item (reacting (ours-above iface :put-item))) (put-named (reacting (ours-above iface :put-named))) (drop-named (reacting (ours-above iface :drop-named))) (over (string= (iface-name iface) "DOMStringMap")) (quiet (or (string= (iface-name iface) "HTMLCollection") (string= (iface-name iface) "HTMLFormControlsCollection") (string= (iface-name iface) "NamedNodeMap") (string= (iface-name iface) "HTMLOptionsCollection"))) (map (or named put-named)))
     (if (not (or item named)) nil
       (labels ((name-of-key (k) (if (js:sym-p k) nil (if (js:index? k) (if item nil (princ-to-string k)) (js:lisp-string (js:name-text k)))))
 	       (free (o k) (or over (not (js:has-property (js:proto-of o) k)))))
@@ -302,15 +315,16 @@
 	  (js:put-own o (js:sym-of :to-string-tag) (js-text (concatenate 'string k " Iterator")) 4)
 	  (put-method o "next" #'(lambda (fn this &rest l) (declare (ignore fn l)) (if (and (js:guest-p this) (functionp (js:guest-value this))) (multiple-value-bind (v more) (funcall (js:guest-value this)) (let ((r (js:new-object))) (js:put-own r (js:n "value") v) (js:put-own r (js:n "done") (not more)) r)) (bad-type "That isn't an iterator"))) 0)
 	  (push (cons k o) (getf (realm-more (this-realm)) :pair-steps)) o))))
+(defun html-kind-p (iface) (let ((k (iface-name iface))) (and (> (length k) 10) (string= "HTML" k :end2 4) (string= "Element" k :start2 (- (length k) 7)) (string/= k "HTMLUnknownElement"))))
 (defun make-maker (iface proto above)
   (let* ((name (iface-name iface)) (f (ours iface :new)) (all (loop for m in (iface-members iface) if (eq (first m) :constructor) collect (let ((a (ready-arguments (second m)))) (list a (least a) nil))))
 	 (making #'(lambda (target &rest l)
-		     (if f (let* ((l (all-given l)) (x (choose all l)))
+		     (if (and (null f) (html-kind-p iface)) (construct-element iface target) (if f (let* ((l (all-given l)) (x (choose all l)))
 			     (if (< (length l) (second x)) (bad-type "new ~A needs ~D argument~:P, but has ~D" name (second x) (length l)))
 			     (let ((v (apply (the function f) target (convert-all l (first x)))))
 			       (if (js:obj-p v) v
 				 (let* ((p (js:get-value target (js:n "prototype"))) (g (new-guest v iface (if (js:obj-p p) p proto)))) (if (node-p v) (setf (node-mirror v) g) (setf (platform-mirror v) g)) g))))
-		       (bad-type "Illegal constructor"))))
+		       (bad-type "Illegal constructor")))))
 	 (maker (js:native (js-text name) (if all (reduce #'min (mapcar #'second all)) 0) #'(lambda (fn this &rest l) (declare (ignore fn this l)) (bad-type "~A can only be called with new" name)) making)))
     (if above (js:set-proto maker above)) (js:put-own maker (js:n "prototype") proto 0) (js:put-own proto (js:n "constructor") maker 5) maker))
 (defun install-interfaces (realm)		;in the realm's engine

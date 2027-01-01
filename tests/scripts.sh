@@ -5,7 +5,7 @@
 # There's no window, so what a script asks about places on the page has no answer here: those are left out of the list below, or count as wrong
 cd "$(dirname "$0")/.." || exit 1; H=$PWD
 source=$(cd "${SOURCE:-../heartwood}" && pwd) || exit 1; jobs=${JOBS:-14}; out=$(mktemp -d) || exit 1; trap 'rm -rf "${out:?}"' EXIT
-all=; [ $# = 0 ] && { all=1; set -- dom domparsing url webstorage uievents html/dom html/semantics html/webappapis css/cssom css/cssom-view fetch/api xhr streams shadow-dom; }
+all=; [ $# = 0 ] && { all=1; set -- dom domparsing url webstorage uievents html/dom html/semantics html/webappapis css/cssom css/cssom-view fetch/api xhr streams shadow-dom custom-elements; }
 [ -d suites/wpt/dom ] || { echo "The suites aren't here: sh tests/fetch.sh"; exit 1; }
 (cd suites/wpt && { grep -rl "testharness.js" "$@" --include='*.html' --include='*.htm' --include='*.xhtml' --include='*.xml' --include='*.svg'; find -L "$@" -name '*.any.js' -o -name '*.window.js'; }) | grep -Ev '/(crashtests|support|resources)/|tentative|worker' | LC_ALL=C sort -u > "$out/names"
 i=0; while [ $i -lt "$jobs" ]; do

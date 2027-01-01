@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<title>Elements</title>
+<style>
+body { margin: 0; font: 16px sans-serif }
+x-box { display: block; width: 100px; height: 20px; background: #123456 }
+x-box:not(:defined) { background: #ff0000 }
+x-box:state(on) { background: #00ff01 }
+x-list { display: block }
+</style>
+<x-box id=one></x-box>
+<script>
+let log = [];
+class Box extends HTMLElement {
+  static observedAttributes = ['tall'];
+  constructor() { super(); this.inner = this.attachInternals(); }
+  connectedCallback() { log.push('in ' + this.id); }
+  disconnectedCallback() { log.push('out ' + this.id); }
+  attributeChangedCallback(name, old, now) { this.style.height = now + 'px'; }
+  press() { this.inner.states.add('on'); }
+}
+customElements.define('x-box', Box);
+class List extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML = '<style>div { height: 10px; width: 60px; background: #abcdef }</style><div></div><slot></slot>';
+  }
+}
+customElements.define('x-list', List);
+class Big extends HTMLButtonElement { connectedCallback() { this.textContent = 'Big'; } }
+customElements.define('x-big', Big, { extends: 'button' });
+</script>
+<x-box id=two tall=40></x-box>
+<x-list><x-box id=three></x-box></x-list>
+<button is=x-big></button>
+<script>
+addEventListener('load', () => {
+  document.getElementById('one').press();
+  document.getElementById('three').remove();
+  document.title = log.join(', ') + ', ' + document.querySelector('button').textContent;
+});
+</script>

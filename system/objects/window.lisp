@@ -154,7 +154,9 @@
 
 ;;;; What a page writes while it's read, and afterwards
 (defun reader-now () (getf (realm-more (this-realm)) :reader))
+(defun may-write () (if (> (getf (realm-more (this-realm)) :no-writing 0) 0) (refuse "InvalidStateError" "Nothing can be written while the page's element is being made")))
 (defun write-to (d s)
+  (may-write)
   (cond ((not (eq d (realm-document (this-realm)))) nil) ((not (html-document-p d)) (refuse "InvalidStateError" "That's only for HTML"))
 	(t (if (reader-now) nil (open-document d)) (let ((r (reader-now))) (setf (getf (realm-more (this-realm)) :written) t) (read-between r s) (incf (realm-version (this-realm))) (host-call :changed) nil))))
 (defun read-between (r s) "Reads S as if it stood where the reader is."
@@ -165,11 +167,12 @@
       (setf (getf (realm-more (this-realm)) :writing) began)
       (web-document::add-text r (plain-string rest)) (setf (web-document::tk-final r) final))))
 (defun open-document (d)
+  (may-write)
   (if (or (not (eq d (realm-document (this-realm)))) (reader-now)) nil
     (progn (setf (getf (realm-more (this-realm)) :ready-state) "loading") (replace-all d nil) (new-reader (this-realm) d) (host-call :changed) nil)))
-(defun close-document (d) (if (and (eq d (realm-document (this-realm))) (reader-now) (getf (realm-more (this-realm)) :opened)) (progn (finish (reader-now)) (read-over (this-realm)))))
+(defun close-document (d) (may-write) (if (and (eq d (realm-document (this-realm))) (reader-now) (getf (realm-more (this-realm)) :opened)) (progn (finish (reader-now)) (read-over (this-realm)))))
 (defun new-reader (realm d)			;one that goes on with the document D
-  (let ((r (make-reader :scripting t :came #'came-in :script #'(lambda (e) (script-read realm e))))) (setf (web-document::b-document r) d (getf (realm-more realm) :reader) r (getf (realm-more realm) :opened) t) r))
+  (let ((r (make-reader :scripting t :came #'element-read :made #'element-made :script #'(lambda (e) (script-read realm e))))) (setf (web-document::b-document r) d (getf (realm-more realm) :reader) r (getf (realm-more realm) :opened) t) r))
 
 ;;;; A page is read, and its scripts run as they come
 (defun install-console ()
@@ -199,7 +202,7 @@
     r))
 (defun module-for (r s from type) (declare (ignore type)) (let ((a (if (eq s from) s (resolved (if (and from (stringp from)) from (base-address (realm-document r))) s)))) (values a (if a (let ((known (assoc a (getf (realm-more r) :inline) :test #'string=))) (if known (cdr known) (host-call :load-now a))) nil))))
 (defun begin-page (realm &key (kind :html)) "Makes the realm ready for a page's text: FEED-PAGE it, then END-PAGE."
-  (declare (ignore kind)) (js:with-engine ((realm-engine realm)) (let ((r (make-reader :scripting t :came #'came-in :script #'(lambda (e) (script-read realm e))))) (setf (getf (realm-more realm) :reader) r (realm-document realm) (reader-document r) (getf (realm-more realm) :ready-state) "loading") r)))
+  (declare (ignore kind)) (js:with-engine ((realm-engine realm)) (let ((r (make-reader :scripting t :came #'element-read :made #'element-made :script #'(lambda (e) (script-read realm e))))) (setf (getf (realm-more realm) :reader) r (realm-document realm) (reader-document r) (getf (realm-more realm) :ready-state) "loading") r)))
 (defun feed-page (realm text) (js:with-engine ((realm-engine realm)) (feed (reader-now) text) (incf (realm-version realm)) nil))
 (defun end-page (realm) (js:with-engine ((realm-engine realm)) (if (reader-now) (progn (finish (reader-now)) (read-over realm))) nil))
 (defun show-document (realm document &optional type) "For a page that isn't HTML: its scripts run once it's all there."

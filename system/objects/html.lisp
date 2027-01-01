@@ -25,7 +25,7 @@
 (defvar *blank-inits* nil)
 (defun blank-init (name) (or (cdr (assoc name *blank-inits* :test #'string=)) (let ((l (given-dictionary :undefined name))) (push (cons name l) *blank-inits*) l)))
 (defun box-part (e k) (let ((b (host-call :offset-box e))) (if b (nth k b) 0)))	;left top width height parent
-(defun focusable-p (e) (and (element-p e) (in-page-p e) (or (attribute e "tabindex") (and (tag= e :input :button :select :textarea) (not (disabled-now-p e))) (and (tag= e :a :area) (attribute e "href")) (tag= e :iframe :summary) (inherited-choice e "contenteditable" '("" "true") '("false") nil))))
+(defun focusable-p (e) (and (element-p e) (in-page-p e) (or (and (attribute e "tabindex") (not (and (form-custom-p e) (disabled-now-p e)))) (and (tag= e :input :button :select :textarea) (not (disabled-now-p e))) (and (tag= e :a :area) (attribute e "href")) (tag= e :iframe :summary) (inherited-choice e "contenteditable" '("" "true") '("false") nil))))
 (defun move-focus (new)				;NIL: nowhere
   (let* ((r (this-realm)) (old (getf (realm-more r) :focus)) (view (realm-window r)))
     (if (eq old new) nil
@@ -57,19 +57,19 @@
 ;;;; Forms: who belongs to which
 (defun nearest (e &rest tags) (loop (setq e (node-parent e)) (if (or (null e) (not (element-p e))) (return nil)) (if (and (html-element-p e) (member (element-tag e) tags)) (return e))))
 (defun form-owner (e)
-  (if (tag= e :button :fieldset :input :object :output :select :textarea :img :label :option :legend)
+  (if (or (form-custom-p e) (tag= e :button :fieldset :input :object :output :select :textarea :img :label :option :legend))
     (cond ((and (tag= e :label) (labelled e)) (form-owner (labelled e))) ((tag= e :option) (let ((s (nearest e :select))) (if s (form-owner s) nil))) ((tag= e :legend) (let ((s (node-parent e))) (if (and s (element-p s) (tag= s :fieldset)) (form-owner s) nil)))
 	  ((and (attribute e "form") (connected-p e) (not (tag= e :img :label))) (let ((x (element-by-id (node-top e) (attribute e "form")))) (if (and x (tag= x :form)) x nil))) (t (or (let ((f (in-card e :form))) (if (and f (eq (node-top f) (node-top e))) f nil)) (nearest e :form))))
     (if (tag= e :form) nil (nearest e :form))))
-(defun controls (form) (let ((l nil)) (dolist (e (nodes-in (node-top form))) (if (and (element-p e) (tag= e :button :fieldset :input :object :output :select :textarea) (not (and (tag= e :input) (string= (input-type e) "image"))) (eq (form-owner e) form)) (push e l))) (nreverse l)))
-(defun disabled-now-p (e) (and (tag= e :button :input :select :textarea :fieldset :optgroup :option) (or (attribute e "disabled") (and (not (tag= e :option :optgroup)) (do ((f (nearest e :fieldset) (nearest f :fieldset))) ((null f) nil) (if (and (attribute f "disabled") (let ((legend (do-children (c f nil) (if (and (element-p c) (tag= c :legend)) (return c))))) (not (and legend (inside-p e legend))))) (return t))))) t))
+(defun controls (form) (let ((l nil)) (dolist (e (nodes-in (node-top form))) (if (and (element-p e) (or (form-custom-p e) (tag= e :button :fieldset :input :object :output :select :textarea)) (not (and (tag= e :input) (string= (input-type e) "image"))) (eq (form-owner e) form)) (push e l))) (nreverse l)))
+(defun disabled-now-p (e) (and (or (form-custom-p e) (tag= e :button :input :select :textarea :fieldset :optgroup :option)) (or (attribute e "disabled") (and (not (tag= e :option :optgroup)) (do ((f (nearest e :fieldset) (nearest f :fieldset))) ((null f) nil) (if (and (attribute f "disabled") (let ((legend (do-children (c f nil) (if (and (element-p c) (tag= c :legend)) (return c))))) (not (and legend (inside-p e legend))))) (return t))))) t))
 (defun labelled (label) (let ((v (attribute label "for"))) (if v (let ((e (element-by-id (node-top label) v))) (if (and e (labelable-p e)) e nil)) (do-nodes (n label nil) (if (and (element-p n) (labelable-p n)) (return n))))))
-(defun labelable-p (e) (and (tag= e :button :input :meter :output :progress :select :textarea) (not (and (tag= e :input) (string= (input-type e) "hidden")))))
+(defun labelable-p (e) (and (or (form-custom-p e) (tag= e :button :input :meter :output :progress :select :textarea)) (not (and (tag= e :input) (string= (input-type e) "hidden")))))
 (defun labels-of (e) (if (labelable-p e) (list-for e :labels #'(lambda () (live-list e #'(lambda () (elements-below (node-top e) #'(lambda (l) (and (tag= l :label) (eq (labelled l) e)))))))) nil))
 (define-mixed ("HTMLButtonElement" "HTMLFieldSetElement" "HTMLInputElement" "HTMLObjectElement" "HTMLOutputElement" "HTMLSelectElement" "HTMLTextAreaElement" "HTMLLabelElement" "HTMLOptionElement" "HTMLLegendElement") (:get "form" (e) (form-owner e)))
 (define-mixed ("HTMLButtonElement" "HTMLInputElement" "HTMLMeterElement" "HTMLOutputElement" "HTMLProgressElement" "HTMLSelectElement" "HTMLTextAreaElement") (:get "labels" (e) (labels-of e)))
 (define-members "HTMLLabelElement" (:get "control" (e) (labelled e)))
-(define-members "HTMLFieldSetElement" (:get "type" (e) (declare (ignore e)) "fieldset") (:get "elements" (e) (list-for e :elements* #'(lambda () (live-list e #'(lambda () (elements-below e #'(lambda (x) (tag= x :button :fieldset :input :object :output :select :textarea)))) "HTMLCollection")))))
+(define-members "HTMLFieldSetElement" (:get "type" (e) (declare (ignore e)) "fieldset") (:get "elements" (e) (list-for e :elements* #'(lambda () (live-list e #'(lambda () (elements-below e #'(lambda (x) (or (form-custom-p x) (tag= x :button :fieldset :input :object :output :select :textarea))))) "HTMLCollection")))))
 
 ;;;; What's in a control
 (defun dirty (e) (in-card e :dirty)) (defun flat-text (s) (remove-if #'(lambda (c) (member (char-code c) '(10 13))) s))
@@ -147,6 +147,8 @@
 ;;;; Whether what's in it is right
 (defstruct (validity (:include platform) (:copier nil)) element) (defmethod kind-of ((x validity)) (declare (ignorable x)) "ValidityState")
 (defun faults (e)				;a list of what's wrong
+  (if (form-custom-p e) (internals-faults (internals-for e)) (own-faults e)))
+(defun own-faults (e)
   (let ((l nil) (v (if (tag= e :input :textarea :select) (value-of e) "")) (custom (in-card e :custom)))
     (flet ((is (k test) (if test (push k l))))
       (is :custom (and custom (string/= custom "")))
@@ -162,8 +164,8 @@
 (defun email-p (s) (let ((i (position #\@ s))) (and i (> i 0) (< i (1- (length s))) (not (find #\@ s :start (1+ i))) (notany #'blank-p* s) (every #'(lambda (c) (or (alphanumericp c) (find c "-."))) (subseq s (1+ i))) (not (find (char s (1+ i)) "-.")) (not (find (char s (1- (length s))) "-.")))))
 (defun pattern-fits (p v) (js:with-caught (e) (let ((r (js:js-construct (js:get-value (js:our :global) (js:n "RegExp")) (list (js-text (concatenate 'string "^(?:" p ")$")) (js-text "v"))))) (js:to-boolean (js:js-call (js:get-value r (js:n "test")) r (js-text v)))) (progn e t)))
 (defmacro validity-parts (&rest l) `(define-members "ValidityState" (:get "valid" (x) (null (faults (validity-element x)))) ,@(mapcar #'(lambda (p) `(:get ,(first p) (x) ,(if (second p) `(and (member ,(second p) (faults (validity-element x))) t) '(progn x nil)))) l)))
-(validity-parts ("valueMissing" :missing) ("typeMismatch" :type) ("patternMismatch" :pattern) ("tooLong" :long) ("tooShort" :short) ("rangeUnderflow" :below) ("rangeOverflow" :above) ("stepMismatch" :step) ("badInput" nil) ("customError" :custom))
-(defun validates-p (e) (not (or (disabled-now-p e) (tag= e :fieldset :output :object) (nearest e :datalist) (and (tag= e :input) (or (attribute e "readonly") (member (input-type e) '("hidden" "reset" "button") :test #'string=))) (and (tag= e :textarea) (attribute e "readonly")) (and (tag= e :button) (string/= (funcall (gethash '("HTMLButtonElement" :get "type") *ours*) e) "submit")))))
+(validity-parts ("valueMissing" :missing) ("typeMismatch" :type) ("patternMismatch" :pattern) ("tooLong" :long) ("tooShort" :short) ("rangeUnderflow" :below) ("rangeOverflow" :above) ("stepMismatch" :step) ("badInput" :bad) ("customError" :custom))
+(defun validates-p (e) (not (or (disabled-now-p e) (tag= e :fieldset :output :object) (nearest e :datalist) (and (form-custom-p e) (attribute e "readonly")) (and (tag= e :input) (or (attribute e "readonly") (member (input-type e) '("hidden" "reset" "button") :test #'string=))) (and (tag= e :textarea) (attribute e "readonly")) (and (tag= e :button) (string/= (funcall (gethash '("HTMLButtonElement" :get "type") *ours*) e) "submit")))))
 (defun valid-now-p (e) (or (not (validates-p e)) (null (faults e)) (progn (fire e "invalid" :cancelable t) nil)))
 (define-mixed ("HTMLButtonElement" "HTMLFieldSetElement" "HTMLInputElement" "HTMLObjectElement" "HTMLOutputElement" "HTMLSelectElement" "HTMLTextAreaElement") (:get "willValidate" (e) (validates-p e)) (:get "validity" (e) (kept (e :validity) (make-validity :element e))) (:get "validationMessage" (e) (if (and (validates-p e) (faults e)) (let ((c (in-card e :custom))) (if (and c (string/= c "")) c "This isn't right yet")) "")) (:op "checkValidity" (e) (valid-now-p e)) (:op "reportValidity" (e) (valid-now-p e)) (:op "setCustomValidity" (e s) (setf (in-card e :custom) (one-kind-of-line s))))
 
@@ -182,12 +184,13 @@
     (progn (setf (in-card f :sending) t)
 	   (if (and (or (attribute f "novalidate") (and by (attribute by "formnovalidate")) (every #'identity (mapcar #'valid-now-p (controls f)))) (fire f "submit" :kind "SubmitEvent" :bubbles t :cancelable t :init (list :submitter (if by by nil)))) (progn (setf (in-card f :sending) nil) (send-form f by)) (setf (in-card f :sending) nil)))))
 (defun reset-form (f) (if (fire f "reset" :bubbles t :cancelable t) (dolist (e (controls f)) (reset-control e))))
-(defun reset-control (e) (setf (in-card e :dirty) nil (in-card e :value) nil (in-card e :checked) nil) (if (tag= e :select) (progn (setf (in-card e :none) nil) (dolist (o (options-of e)) (setf (in-card o :selected) nil)))) (if (and (tag= e :output) (in-card e :default)) (progn (set-text e (in-card e :default)) (setf (in-card e :default) nil))) (changed :attribute e))
+(defun reset-control (e) (if (form-custom-p e) (custom-told e :reset) (reset-own e)))
+(defun reset-own (e) (setf (in-card e :dirty) nil (in-card e :value) nil (in-card e :checked) nil) (if (tag= e :select) (progn (setf (in-card e :none) nil) (dolist (o (options-of e)) (setf (in-card o :selected) nil)))) (if (and (tag= e :output) (in-card e :default)) (progn (set-text e (in-card e :default)) (setf (in-card e :default) nil))) (changed :attribute e))
 (defun form-values (f by)			;((name . value) ..), as it would be sent
   (let ((l nil))
     (dolist (e (controls f))
       (let ((name (attribute e "name")))
-	(if (or (disabled-now-p e) (nearest e :datalist) (tag= e :fieldset :output :object) (and (or (tag= e :button) (and (tag= e :input) (member (input-type e) '("submit" "image" "reset" "button") :test #'string=))) (not (eq e by)))) nil
+	(if (or (and (form-custom-p e) (progn (if (or (disabled-now-p e) (nearest e :datalist)) nil (dolist (x (custom-entries e name)) (push x l))) t)) (disabled-now-p e) (nearest e :datalist) (tag= e :fieldset :output :object) (and (or (tag= e :button) (and (tag= e :input) (member (input-type e) '("submit" "image" "reset" "button") :test #'string=))) (not (eq e by)))) nil
 	  (cond ((tag= e :select) (if (and name (string/= name "")) (dolist (o (chosen e)) (if (disabled-now-p o) nil (push (cons name (option-value o)) l)))))
 		((and (tag= e :input) (member (input-type e) '("checkbox" "radio") :test #'string=) (not (checked-p e))) nil) ((or (null name) (string= name "")) nil) (t (push (cons name (value-of e)) l))))))
     (nreverse l)))
@@ -259,6 +262,8 @@
 (defmethod left-page ((e element)) (if (eq e (getf (realm-more (this-realm)) :focus)) (setf (getf (realm-more (this-realm)) :focus) nil)) (case (local-name-key e) ((:link :style) (host-call :left e)) ((:iframe :frame :object) (setf (in-card e :frame) nil))))
 (defmethod children-changed ((e element)) (case (local-name-key e) (:script (if (in-page-p e) (prepare-script e nil))) (:style (setf (in-card e :sheet) nil) (host-call :came e))))
 (defmethod attribute-changed ((e element) name old new)
+  (if (and (realm-customs (this-realm)) (tag= e :fieldset) (string= name "disabled")) (look-at-disabled e))
+  (if (and (realm-customs (this-realm)) (string= name "id") (tag= e :form)) (look-at-controls))
   (cond ((and (eq (local-name-key e) :script) (string= name "src") (null old) (in-page-p e)) (prepare-script e nil)) ((and (tag= e :img) (string= name "src")) (setf (in-card e :picture) nil) (if new (host-call :picture-wanted e))) ((and (tag= e :details) (string= name "open") (not (eq (null old) (null new)))) (add-task #'(lambda () (fire e "toggle" :kind "ToggleEvent" :init (list :oldstate (if old "open" "closed") :newstate (if new "open" "closed"))))))
 	((and (tag= e :iframe :frame :object) (member name '("src" "srcdoc" "data") :test #'string=) (in-page-p e)) (if new (load-frame e)))
 	((and (eq (local-name-key e) :link) (in-page-p e) (member name '("href" "rel" "media" "disabled") :test #'string=)) (host-call :came e)))

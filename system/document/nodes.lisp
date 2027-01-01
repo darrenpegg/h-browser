@@ -9,7 +9,8 @@
 (defstruct (fragment (:include branch) (:copier nil) (:constructor new-fragment (&optional host))) host)
 (defstruct (shadow-root (:include fragment) (:copier nil) (:constructor new-shadow-root (host &optional (mode "open") focus))) mode focus)	;a tree of an element's own, that's shown in place of its children
 (defstruct (element (:include branch) (:copier nil) (:conc-name node-) (:constructor new-element (name space tag bits attributes)))
-  name space tag (bits 0 :type fixnum) attributes contents (note nil) (shadow nil) (words nil) (laid nil))	;LAID: for whoever lays it out, as NOTE is for its style. WORDS: CLASS-BITS of the class it had when they were made, and that text. TAG: a keyword, if it's one of HTML's own that's known. ATTRIBUTES: (name value name value ...). CONTENTS: a template's, a fragment
+  name space tag (bits 0 :type fixnum) attributes contents (note nil) (shadow nil) (words nil) (laid nil) (custom nil))	;CUSTOM: see below. LAID: for whoever lays it out, as NOTE is for its style. WORDS: CLASS-BITS of the class it had when they were made, and that text. TAG: a keyword, if it's one of HTML's own that's known. ATTRIBUTES: (name value name value ...). CONTENTS: a template's, a fragment
+(defstruct (custom (:copier nil) (:predicate nil)) (state :undefined) (is nil) (definition nil) (queue nil) (states nil) (control nil) (internals nil))	;what an element has that a page makes its own kind of: STATE is :UNDEFINED, :CUSTOM, :PRECUSTOMIZED while it's being made, or :FAILED. IS: the kind's name, when it's a <button is="..">. STATES: words for :state(). CONTROL: whether it's a form's. The rest is for whoever runs scripts
 (defstruct (leaf (:include node) (:copier nil) (:constructor nil)) (data "" :type simple-string))
 (defstruct (text (:include leaf) (:copier nil) (:constructor new-text (data))))
 (defstruct (comment (:include leaf) (:copier nil) (:constructor new-comment (data))))
@@ -61,6 +62,12 @@
 		 (t 0)))
     (t 0)))
 (defun value-of (attributes key) (do ((l attributes (cddr l))) ((null l) nil) (if (eq (name-key (car l)) key) (return (cadr l)))))
+(defvar *no-customs* '("annotation-xml" "color-profile" "font-face" "font-face-src" "font-face-uri" "font-face-format" "font-face-name" "missing-glyph"))
+(defun element-kind-name-p (s)			;whether a page may make a kind of element of that name
+  (let ((n (length s))) (and (> n 1) (char<= #\a (char s 0) #\z) (find #\- s) (notany #'(lambda (c) (or (char<= #\A c #\Z) (member (char-code c) '(0 9 10 12 13 32 47 62)))) s) (not (member s *no-customs* :test #'string=)))))
+(defun element-custom (e) (node-custom e)) (defun (setf element-custom) (new e) (setf (node-custom e) new))
+(defun defined-p (e) (or (not (eq (node-space e) :html)) (let ((c (node-custom e))) (if c (eq (custom-state c) :custom) (or (and (node-tag e) t) (not (element-kind-name-p (name-text (node-name e)))))))))
+(defun is-in (attributes) (do ((l attributes (cddr l))) ((null l) nil) (let ((s (name-text (car l)))) (if (and (= (length s) 2) (char= (schar s 0) #\i) (char= (schar s 1) #\s)) (return (cadr l))))))
 (defun element-of (name space attributes)
   (let ((e (new-element name space (if (eq space :html) (name-key name) nil) (bits-in name space attributes) attributes)))
     (if (eq (node-tag e) :template) (setf (node-contents e) (new-fragment e))) e))

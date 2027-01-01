@@ -3,7 +3,7 @@ title: Scripts in pages
 about: What a page's scripts see and may do, how to allow them, the messages between a page and its window, the limits, and the tests.
 kind: guide
 order: 7
-files: system/page/scripts.lisp system/objects/package.lisp system/objects/interfaces.lisp system/objects/binding.lisp system/objects/nodes.lisp system/objects/events.lisp system/objects/elements.lisp system/objects/ranges.lisp system/objects/html.lisp system/objects/styles.lisp system/objects/web.lisp system/objects/streams.lisp system/objects/sockets.lisp system/objects/frames.lisp system/objects/window.lisp system/objects/watch.lisp system/objects/fonts.lisp tools/make-interfaces.lisp
+files: system/page/scripts.lisp system/objects/package.lisp system/objects/interfaces.lisp system/objects/binding.lisp system/objects/nodes.lisp system/objects/events.lisp system/objects/elements.lisp system/objects/ranges.lisp system/objects/html.lisp system/objects/custom.lisp system/objects/styles.lisp system/objects/web.lisp system/objects/streams.lisp system/objects/sockets.lisp system/objects/frames.lisp system/objects/window.lisp system/objects/watch.lisp system/objects/fonts.lisp tools/make-interfaces.lisp
 ---
 
 # Scripts in pages
@@ -57,9 +57,19 @@ The page tells its window, by the function that `open-page` was given, besides `
 | `(:typing yes)` | after a click: whether a field of the page is being written in, so that it needs the keyboard |
 | `(:alert text box)` `(:confirm text box)` `(:prompt text default box)` `(:choose texts box)` | the answer goes to the mailbox BOX |
 
+## Elements of a page's own
+
+`customElements.define` makes a new kind of element, or a kind of `<button>` and the like with `is`. custom.lisp keeps the kinds of a page and makes their elements, whether the HTML reader, a script or a copy asks for one. An element that was there before its kind is made into it when the kind is defined.
+
+What happens to such an element is told to its class (`connectedCallback` and the others) when the script's call that caused it is done, not in the middle of it. `with-reactions` in binding.lisp does that around every function that may change the tree. A page that defines no kinds pays nothing for it but one look.
+
+`attachInternals` gives what a control needs: a value for its form, what's wrong with it, its labels and states. `:defined` and `:state()` work in styles.
+
+Not there: registries besides the window's, and elements in frames, whose scripts don't run.
+
 ## What isn't there
 
-Custom elements; scripts inside frames; workers; `sendBeacon`; drawing on a canvas; animations. A script that asks whether they're there is told that they aren't.
+Scripts inside frames; workers; `sendBeacon`; drawing on a canvas; animations. A script that asks whether they're there is told that they aren't.
 
 Of what's there, some is not whole. **Shadow trees** are shown, with styles of their own, `:host`, `::slotted()`, slots and events; those written in HTML (`shadowrootmode`), `adoptedStyleSheets`, `::part()` and `slotAssignment` aren't read. **Streams**: `fetch` gives its answer in one piece at the end, and a stream can't be sent. **Sockets** send and get texts and octets; nothing is packed. A **BroadcastChannel** reaches the same page only, not other windows.
 

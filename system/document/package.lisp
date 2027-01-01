@@ -10,6 +10,7 @@
     #:node #:branch #:document #:fragment #:element #:text #:comment #:processing #:doctype
     #:node-parent #:node-next #:node-previous #:node-first #:node-last #:children #:do-children #:do-nodes #:node-document
     #:document-mode #:document-encoding #:root-element #:document-head #:document-body #:document-title
+    #:slot-named #:custom #:make-custom #:custom-state #:custom-is #:custom-definition #:custom-queue #:custom-states #:custom-control #:custom-internals #:element-custom #:element-kind-name-p
     #:element-name #:element-space #:element-tag #:element-contents #:attribute #:attributes #:remove-attribute #:has-class
     #:data #:processing-target #:doctype-name #:doctype-public #:doctype-system
     ;; changing

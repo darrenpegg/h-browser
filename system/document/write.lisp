@@ -9,6 +9,7 @@
     (write-string s stream :start from)))
 (defun write-start (e stream)
   (write-string "<" stream) (write-string (element-name e) stream)
+  (let ((c (node-custom e))) (if (and c (custom-is c) (not (is-in (node-attributes e)))) (progn (write-string " is=\"" stream) (write-escaped (coerce (custom-is c) 'simple-string) t stream) (write-string "\"" stream))))
   (loop for (n v) on (node-attributes e) by #'cddr do (write-string " " stream) (write-string (name-text n) stream) (write-string "=\"" stream) (write-escaped v t stream) (write-string "\"" stream))
   (write-string ">" stream))
 (defun write-html (n stream &key inside)
