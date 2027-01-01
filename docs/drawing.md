@@ -3,7 +3,7 @@ title: Style, layout and paint
 about: From a tree of nodes to a list of what to draw - the three layers, what they hand on, and what they don't know yet.
 kind: guide
 order: 4
-files: system/style/package.lisp system/style/fonts.lisp system/layout/package.lisp system/layout/kept.lisp system/paint/package.lisp system/paint/marks.lisp system/paint/canvas.lisp system/paint/screen.lisp system/paint/changes.lisp
+files: system/style/package.lisp system/style/fonts.lisp system/layout/package.lisp system/layout/kept.lisp system/paint/package.lisp system/paint/marks.lisp system/paint/drawings.lisp system/paint/canvas.lisp system/paint/screen.lisp system/paint/changes.lisp
 ---
 
 # Style, layout and paint
@@ -21,6 +21,15 @@ A page may bring its fonts: `@font-face`, in TrueType, OpenType, WOFF or WOFF2, 
 None is fetched until a letter needs it, and of those that are for some characters only, just the ones that the page's text has. Until it's there, the text is shown with the next font in the list, or one of the system's; then the page is laid out anew. A font from another site is only used if that site allows it, as the standard has it. One that can't be read counts as missing, and the next source is tried.
 
 Not there yet: `size-adjust`, `font-display` (it's always as with `swap`), `font-feature-settings`, `font-synthesis`, color fonts.
+
+## Drawings
+
+SVG is read and drawn by Heartwood (its `docs/drawings.md`), sharp at whatever size it's seen. `system/paint/drawings.lisp` has the browser's side:
+
+- **A file**, in `<img>`, `<object>` or as a background, is a picture that knows its outlines. It needn't say how large it is; `picture-told` says what it does say, and `picture-filling` gives it as it is when it fills a box, since a drawing keeps its proportions as `preserveAspectRatio` has it.
+- **An `<svg>` in the page** is written out as a file of its own would be, with the styles that the page's sheets give, `currentColor` and all, and with what it uses from elsewhere in the page or from other files (`<use href="icons.svg#name">`). The same text again is the same drawing, so a change somewhere else costs nothing.
+
+A drawing can't fetch anything itself, runs no scripts, and doesn't move. Not there yet: HTML inside one (`foreignObject`), links and the pointer on its parts, `transform` on the whole, `#xywh` and views in an address.
 
 ## When a page changes
 
@@ -41,4 +50,4 @@ Several pages are worked on at the same time, each by a process of its own, and 
 
 ## Not known yet
 
-Vertical writing, subgrids and masonry, transforms other than moves, masks (what has one isn't painted), SVG, filters, blending, animations, container queries, `position: sticky`, `::first-line`.
+Vertical writing, subgrids and masonry, transforms other than moves, masks (what has one isn't painted), filters on what isn't a drawing, blending, animations, container queries, `position: sticky`, `::first-line`.

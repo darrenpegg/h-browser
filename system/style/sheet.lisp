@@ -82,7 +82,7 @@
     (flet ((take (sheet media) (if sheet (push (if (and media (string/= media "")) (make-sheet-struct :items (list (list :import sheet nil (read-media (trimmed (parse-values media)))))) sheet) l))))
       (do-nodes (e document)
 	(if (element-p e)
-	  (case (element-tag e)
+	  (case (if (and (eq (element-space e) :svg) (string= (element-name e) "style")) :style (element-tag e))	;one in a drawing counts for the whole page, too
 	    (:style (let ((type (attribute e "type"))) (if (or (null type) (string= type "") (string-equal type "text/css")) (take (funcall loaded e (node-text e) address fetch join) (attribute e "media")))))
 	    (:link (let ((rel (string-downcase (or (attribute e "rel") ""))) (at (attribute e "href"))) (if (and at (string/= at "") (search "stylesheet" rel) (not (search "alternate" rel)) (not (attribute e "disabled"))) (let* ((a (funcall join address at)) (s (funcall fetch a))) (if s (take (funcall loaded e s a fetch join) (attribute e "media")))))))
 	    (t nil)))))

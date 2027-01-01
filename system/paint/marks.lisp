@@ -12,7 +12,11 @@
 ;;;   :PICTURE  DATA: (picture x y wide high x-step y-step): repeated from there, unless the steps are NIL
 ;;;   :SHADOW   DATA: (blur left top right bottom): a box of COLOR with soft edges, seen only outside the box in DATA, or inside it if INNER is there as a sixth
 ;;; COLOR is #xRRGGBBAA. CLIP: (left top right bottom) or NIL. FIXED: it stays where it is when the page is scrolled
-(defstruct (picture (:copier nil)) (wide 0) (high 0) data)	;DATA: whatever draws it knows
+(defstruct (picture (:copier nil)) (wide 0) (high 0) data drawing again source tree)	;SOURCE: what a drawing was read from. TREE: see DRAWING-TREE. AGAIN: a function of a width and a height, that gives the picture as it is when it fills them: a drawing isn't always stretched. DATA: its dots, #xRRGGBBAA each, or a function of a width and a height that gives so many of them. DRAWING: one of outlines, as sharp in any size, if it's that
+(defun picture-told (p)				;as *PICTURE-SIZE* has it: a width, a height and a proportion, which a drawing needn't all have
+  (let ((l (if (picture-drawing p) (funcall (picture-again p) nil nil) nil))) (if l (destructuring-bind (w h r &rest more) l (declare (ignore more)) (if (or w h r) (values w h (or r :none)) (values nil nil :none))) (values (picture-wide p) (picture-high p)))))
+(defun picture-filling (p w h) (if (and (picture-drawing p) (> w 0) (> h 0)) (funcall (picture-again p) w h) p))
+(defvar *picture-room* nil)			;(width high) of the box that a picture's asked for: one that's in the page itself is made to fit
 (defvar *picture-of* nil)			;an element, or an address -> PICTURE, or NIL if there's none, or not yet
 (defvar *marks* nil) (defvar *clip* nil) (defvar *fixed* nil) (defvar *part* 1) (defvar *order* 0)
 (declaim (inline whole))
@@ -87,10 +91,10 @@
 	      (let* ((picture (if (eq (car image) :url) (if *picture-of* (funcall *picture-of* (second image)) nil) nil)))
 		(if (or picture (not (eq (car image) :url)))
 		  (destructuring-bind (ol ot or ob) (area (nth-of (style-value s "background-origin") i))
-		    (let* ((w (- or ol)) (h (- ob ot)) (size (nth-of (style-value s "background-size") i)) (iw (if picture (picture-wide picture) nil)) (ih (if picture (picture-high picture) nil)) (iw (if (eql iw 0) nil iw)) (ih (if (eql ih 0) nil ih)) (ratio (if (and iw ih) (/ iw ih) nil)) (tw nil) (th nil) (repeat (nth-of (style-value s "background-repeat") i)))
-		      (cond ((member size '(:cover :contain)) (if ratio (let ((k (if (eq size :cover) (max (/ w iw) (/ h ih)) (min (/ w iw) (/ h ih))))) (setq tw (* k iw) th (* k ih))) (setq tw w th h)))
+		    (let* ((w (- or ol)) (h (- ob ot)) (size (nth-of (style-value s "background-size") i)) (told (if picture (multiple-value-list (picture-told picture)) nil)) (iw (first told)) (ih (second told)) (iw (if (eql iw 0) nil iw)) (ih (if (eql ih 0) nil ih)) (ratio (cond ((realp (third told)) (third told)) ((and iw ih (not (eq (third told) :none))) (/ iw ih)) (t nil))) (tw nil) (th nil) (repeat (nth-of (style-value s "background-repeat") i)))
+		      (cond ((member size '(:cover :contain)) (if ratio (progn (setq tw (if (eq size :cover) (max w (* h ratio)) (min w (* h ratio))) th (/ tw ratio))) (setq tw w th h)))
 			    (t (if (consp size) (progn (if (not (eq (first size) :auto)) (setq tw (max 0 (resolve (first size) w)))) (if (not (eq (second size) :auto)) (setq th (max 0 (resolve (second size) h))))))
-			       (cond ((and tw th)) (tw (setq th (if ratio (/ tw ratio) (or ih h)))) (th (setq tw (if ratio (* th ratio) (or iw w)))) (t (setq tw (or iw w) th (or ih h))))))
+			       (cond ((and tw th)) (tw (setq th (if ratio (/ tw ratio) (or ih h)))) (th (setq tw (if ratio (* th ratio) (or iw w)))) ((and iw ih) (setq tw iw th ih)) ((and ratio (or iw ih)) (setq tw (or iw (* ih ratio)) th (or ih (/ iw ratio)))) (ratio (setq tw (min w (* h ratio)) th (/ tw ratio))) (t (setq tw (or iw w) th (or ih h))))))
 		      (if (and (> tw 0) (> th 0))
 			(flet ((round-to (how room size) (if (eq how :round) (/ room (max 1 (round room size))) size)))
 			  (setq tw (round-to (first repeat) w tw) th (round-to (second repeat) h th))
@@ -99,7 +103,7 @@
 			    (destructuring-bind (l tp r b) (clip-area c)
 			      (let ((x (+ ol px)) (y (+ ot py)))
 				(let ((l (if sx l (max l x))) (r (if sx r (min r (+ x tw)))) (tp (if sy tp (max tp y))) (b (if sy b (min b (+ y th)))))
-				  (if (and (< l r) (< tp b)) (add (if picture :picture :shade) l tp r b 255 (if picture (list picture x y tw th sx sy) (list image x y tw th sx sy)) (if (equal (list l tp r b) (clip-area c)) (clip-radii c) nil))))))))))))))))))))
+				  (if (and (< l r) (< tp b)) (add (if picture :picture :shade) l tp r b 255 (if picture (list (picture-filling picture tw th) x y tw th sx sy) (list image x y tw th sx sy)) (if (equal (list l tp r b) (clip-area c)) (clip-radii c) nil))))))))))))))))))))
 (defvar *want-hits* nil)
 (defvar *hits* :no)				;every element that's seen, for a living page: what's painted last comes first. (element left top right bottom fixed). :NO, nobody asks
 (defun note-hit (e l tp r b)
@@ -246,11 +250,11 @@
 (defun paint-alone-with (c x y clip above) (declare (ignore above)) (paint-alone c x y clip))
 (defun paint-picture (b x y)
   (note-link (box-element b) (whole x) (whole y) (whole (+ x (box-wide b))) (whole (+ y (box-high b))))
-  (let ((p (if *picture-of* (funcall *picture-of* (or (web-layout::box-address b) (box-element b))) nil)) (l (dots (+ x (box-left* b)))) (tp (dots (+ y (box-top* b)))) (w (dots (- (box-wide b) (box-left* b) (box-right* b)))) (h (dots (- (box-high b) (box-top* b) (box-bottom* b)))))
+  (let* ((l (dots (+ x (box-left* b)))) (tp (dots (+ y (box-top* b)))) (w (dots (- (box-wide b) (box-left* b) (box-right* b)))) (h (dots (- (box-high b) (box-top* b) (box-bottom* b)))) (*picture-room* (list w h)) (p (if *picture-of* (funcall *picture-of* (or (web-layout::box-address b) (box-element b))) nil)))
     (if (eq (value b "visibility") :visible)
       (if p
 	(let* ((fit (value b "object-fit")) (iw (picture-wide p)) (ih (picture-high p)) (k (if (or (= 0 iw) (= 0 ih)) 1 (case fit (:contain (min (/ w iw) (/ h ih))) (:cover (max (/ w iw) (/ h ih))) (:none 1) (:scale-down (min 1 (/ w iw) (/ h ih))) (t 1)))) (pw (if (eq fit :fill) w (* k iw))) (ph (if (eq fit :fill) h (* k ih))) (at (value b "object-position")) (px (+ l (resolve (first at) (- w pw)))) (py (+ tp (resolve (second at) (- h ph)))))
-	  (if (and (> w 0) (> h 0)) (let ((radii (corners-of (box-style b) (dots (box-wide b)) (dots (box-high b))))) (add :picture (max (floor (+ l 0.5)) (floor (+ px 0.5))) (max (floor (+ tp 0.5)) (floor (+ py 0.5))) (min (floor (+ l w 0.5)) (floor (+ px pw 0.5))) (min (floor (+ tp h 0.5)) (floor (+ py ph 0.5))) 255 (list p px py pw ph nil nil) (inner-corners radii (dots (box-left* b)) (dots (box-top* b)) (dots (box-right* b)) (dots (box-bottom* b)))))))
+	  (if (and (> w 0) (> h 0)) (let ((radii (corners-of (box-style b) (dots (box-wide b)) (dots (box-high b))))) (add :picture (max (floor (+ l 0.5)) (floor (+ px 0.5))) (max (floor (+ tp 0.5)) (floor (+ py 0.5))) (min (floor (+ l w 0.5)) (floor (+ px pw 0.5))) (min (floor (+ tp h 0.5)) (floor (+ py ph 0.5))) 255 (list (picture-filling p pw ph) px py pw ph nil nil) (inner-corners radii (dots (box-left* b)) (dots (box-top* b)) (dots (box-right* b)) (dots (box-bottom* b)))))))
 	(let ((alt (and (box-element b) (attribute (box-element b) "alt"))))
 	  (if (and alt (string/= alt "") (> w 8) (> h 8)) (let* ((f (web-layout::font-of-now (box-style b))) (rtl (eq (value b "direction") :rtl)) (left (floor (* 64 l))) (left (if rtl (+ left (- (floor (* 64 w)) (nth-value 1 (line-alone f alt t)))) left)))
 	    (let ((*clip* (narrower *clip* (floor l) (floor tp) (ceiling (+ l w)) (ceiling (+ tp h))))) (add-line f alt rtl left (+ (floor tp) (ceiling (font-ascent f) 64)) (value b "color"))))))))))

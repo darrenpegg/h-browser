@@ -34,12 +34,12 @@ So far it's been built and tested on a Mac with an Apple processor. It should wo
 |---|---|
 | [Addresses](docs/address.md) | done |
 | [Reading HTML](docs/document.md) | done, but for East Asian encodings other than UTF-8 |
-| [Style, layout, drawing](docs/drawing.md) | most of what pages use: blocks, floats, tables, flexible boxes, grids, text in both directions; 7,982 of the 11,962 public picture tests we run |
+| [Style, layout, drawing](docs/drawing.md) | most of what pages use: blocks, floats, tables, flexible boxes, grids, text in both directions, SVG; 8,335 of the 12,249 public picture tests we run |
 | [Network, pages, window](docs/window.md) | a first version: HTTP/1.1, TLS, gzip, pictures, forms, and a page translated into your language by a model on your machine |
 | [Cookies and the cache](docs/net.md) | there; its storage can be replaced |
 | [Scripts in pages](docs/scripts.md) | a first version, switched off at first |
 
-Not there yet, among others: custom elements, animations, video and sound, canvas drawing, SVG, HTTP/2, tabs.
+Not there yet, among others: custom elements, animations, video and sound, canvas drawing, HTTP/2, tabs.
 
 ## Using a part of it
 

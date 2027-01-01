@@ -140,7 +140,8 @@
 	    (flet ((part (a c d f) (if (and (< a d) (< c f)) (kernel:with-clip (a c d f) (if (= blur 0) (kernel:draw-rounded into l tp r b round color) (kernel:draw-rounded into l tp r b (max round (* k blur 0.6)) color nil (* 2 k blur)))))))	;only what's outside of the box in DATA
 	      (let ((x0 (- l e 1)) (y0 (- tp e 1)) (x1 (+ r e 1)) (y1 (+ b e 1))) (part x0 y0 x1 (min y1 bt)) (part x0 (max y0 bb) x1 y1) (part x0 (max y0 bt) (min x1 bl) (min y1 bb)) (part (max x0 br) (max y0 bt) x1 (min y1 bb))))))))
       (:picture (destructuring-bind (p x y w h sx sy) data
-	(let ((s (if (or sx sy radii) nil (scaled-surface view p (dot (* k w)) (dot (* k h))))))
+	(let ((s (if (or sx sy radii (picture-drawing p)) nil (scaled-surface view p (dot (* k w)) (dot (* k h))))))
+	  (if (and (picture-drawing p) (not (or sx sy radii))) (kernel:with-clip (l tp r b) (kernel:draw-drawing into (picture-drawing p) (+ ox (dot (* k x))) (+ oy (dot (* k y))) (max 1 (dot (* k w))) (max 1 (dot (* k h))) (/ (logand 255 (mark-color m)) 255)) (return-from put-mark nil)))
 	  (if s (kernel:with-clip (l tp r b) (kernel:draw-picture into s (+ ox (dot (* k x))) (+ oy (dot (* k y))) (/ (logand 255 (mark-color m)) 255))) (put-squares view m into ox oy k)))))
       (:shade (put-squares view m into ox oy k)))))
 (defun put-letters (view into ox oy k color data)
@@ -218,7 +219,7 @@
   (declare (fixnum x y w h))
   (destructuring-bind (p x0 y0 pw ph sx sy) (mark-data m)
     (let ((iw (dot pw)) (ih (dot ph)))
-      (if (or (not (arrayp (picture-data p))) (< iw 1) (< ih 1) (> iw 8192) (> ih 8192) (> (* iw ih) 20000000)) nil
+      (if (or (null (picture-data p)) (< iw 1) (< ih 1) (> iw 8192) (> ih 8192) (> (* iw ih) 20000000)) nil
 	(let* ((whole (let ((o *whole*)) (if (and o (eq (first o) p) (= (second o) iw) (= (third o) ih)) (fourth o) (let ((v (scaled-dots p iw ih))) (setq *whole* (list p iw ih v)) v)))) (out (make-array (* w h) :element-type '(unsigned-byte 32) :initial-element 0)) (l (dot (mark-left m))) (tp (dot (mark-top m))) (r (dot (mark-right m))) (b (dot (mark-bottom m))) (some nil))
 	  (declare (type (simple-array (unsigned-byte 32) (*)) whole out) (fixnum iw ih l tp r b))
 	  (flet ((places (from n x0 size step low high) (let ((v (make-array n)) (x0 (if step x0 (dot x0)))) (dotimes (i n v) (setf (svref v i) (let* ((u (- (+ from i 0.5) x0)) (u (if step (mod u step) u))) (if (and (<= low (+ from i)) (< (+ from i) high) (<= 0 u) (< u size)) (min (1- size) (floor u)) nil)))))))
@@ -275,7 +276,7 @@
 (defun prepare-view (view)
   "Makes the pictures of VIEW in the sizes they're seen in: for the process that makes the view, so that the one that draws doesn't wait."
   (let ((k (view-scale view)))
-    (loop for m across (view-marks view) do (if (and (eq (mark-kind m) :picture) (null (mark-radii m))) (destructuring-bind (p x y w h sx sy) (mark-data m) (declare (ignore x y)) (let ((w (dot (* k w))) (h (dot (* k h)))) (if (and (null sx) (null sy) (< 0 w 8193) (< 0 h 8193) (<= (* w h) 20000000) (null (find-scaled view p w h))) (keep-scaled view p w h))))))
+    (loop for m across (view-marks view) do (if (and (eq (mark-kind m) :picture) (null (mark-radii m))) (destructuring-bind (p x y w h sx sy) (mark-data m) (declare (ignore x y)) (let ((w (dot (* k w))) (h (dot (* k h)))) (if (and (null sx) (null sy) (null (picture-drawing p)) (< 0 w 8193) (< 0 h 8193) (<= (* w h) 20000000) (null (find-scaled view p w h))) (keep-scaled view p w h))))))
     (setq *whole* nil)
     (loop for m across (view-marks view) do
       (if (by-squares-p m k)
@@ -301,6 +302,7 @@
 	(declare (fixnum from to))
 	(dotimes (i w) (let ((c (aref d (the fixnum (+ from (aref across i)))))) (declare (fixnum c)) (setf (aref out (the fixnum (+ to i))) (logior (ash (logand c 255) 24) (ash c -8)))))))))
 (defun scaled-dots (p w h)			;alpha, red, green, blue in one number each, as the 2D layer wants them
+  (if (functionp (picture-data p)) (return-from scaled-dots (let ((d (funcall (picture-data p) w h))) (declare (type (simple-array (unsigned-byte 32) (*)) d)) (dotimes (i (length d) d) (let ((v (aref d i))) (setf (aref d i) (logior (ash (logand v 255) 24) (ash v -8))))))))
   (if (and *rough* (> (* w h) 10000) (not (and (= w (picture-wide p)) (= h (picture-high p))))) (progn (setq *rough* :was) (rough-dots p w h)) (fine-dots p w h)))
 (defun in-bands (h size f)			;F of a first row and the one after the last, in several processes if there's much to do
   (let ((n (max 1 (min 8 h (floor size 150000))))) (if (= n 1) (funcall f 0 h) (kernel::call-with-workers n #'(lambda (i) (funcall f (floor (* i h) n) (floor (* (1+ i) h) n)))))))

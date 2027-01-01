@@ -62,7 +62,7 @@
 (defun as-picture (f)
   (if (not (found-p f)) :none
     (handler-case
-      (let* ((p (formats:read-picture (found-octets f))) (w (formats:picture-width p)) (h (formats:picture-height p)) (o (formats:picture-pixels p)) (d (make-array (* w h) :element-type '(unsigned-byte 32))) (n (* w h)))
+      (let* ((p (if (eq (formats:picture-kind-of (found-octets f)) :svg) (return-from as-picture (picture-of-drawing (found-octets f))) (formats:read-picture (found-octets f)))) (w (formats:picture-width p)) (h (formats:picture-height p)) (o (formats:picture-pixels p)) (d (make-array (* w h) :element-type '(unsigned-byte 32))) (n (* w h)))
 	(declare (type (simple-array (unsigned-byte 8) (*)) o) (type (simple-array (unsigned-byte 32) (*)) d) (fixnum n))
 	(dotimes (i n) (let ((j (* 4 i))) (declare (fixnum j)) (setf (aref d i) (logior (ash (aref o j) 24) (ash (aref o (+ 1 j)) 16) (ash (aref o (+ 2 j)) 8) (aref o (+ 3 j))))))
 	(make-picture :wide w :high h :data d))
@@ -74,6 +74,7 @@
   (if (or (null a) (not (may-ask-p l a))) nil
     (let ((p (gethash a (living-pictures l)))) (cond ((null p) (pushnew a (living-wanted l) :test #'equal) nil) ((web-paint::picture-p p) p) (t nil)))))
 (defun picture-for (l x)
+  (if (and (not (stringp x)) (eq (element-space x) :svg)) (return-from picture-for (let ((*drawing-at* #'(lambda (a) (let ((p (picture-named l (join (living-base l) a)))) (if (and p (picture-drawing p)) (drawing-tree p) nil))))) (drawing-in-page x (or (getf (living-more l) :drawings) (setf (getf (living-more l) :drawings) (make-hash-table :test #'equal)))))))
   (if (stringp x) (picture-named l (join (living-base l) x))
     (let ((a (case (element-tag x) (:img (chosen-source x)) (:input (attribute x "src")) (:object (attribute x "data")) (:video (attribute x "poster")) (t nil)))) (if (and a (string/= a "")) (picture-named l (join (living-base l) a)) nil))))
 
@@ -85,11 +86,11 @@
 (defun document-from (l f)
   (let ((type (found-type f)))
     (cond ((member type '("text/html" "application/xhtml+xml" "") :test #'string=) (read-html (found-octets f) :encoding (found-parameter f "charset")))
-	  ((and (> (length type) 6) (string= (subseq type 0 6) "image/") (string/= type "image/svg+xml")) (setf (gethash (living-address l) (living-pictures l)) (as-picture f)) (page-of-picture (living-address l)))
-	  ((or (and (> (length type) 5) (string= (subseq type 0 5) "text/")) (member type '("application/json" "text/javascript" "application/javascript" "application/xml" "image/svg+xml") :test #'string=)) (page-of-text (text-of-found f)))
+	  ((and (> (length type) 6) (string= (subseq type 0 6) "image/")) (setf (gethash (living-address l) (living-pictures l)) (as-picture f)) (page-of-picture (living-address l)))
+	  ((or (and (> (length type) 5) (string= (subseq type 0 5) "text/")) (member type '("application/json" "text/javascript" "application/javascript" "application/xml") :test #'string=)) (page-of-text (text-of-found f)))
 	  (t (setf (living-trouble l) (format nil (kernel:tr "It's of a kind that isn't known here: ~A" :format) type)) (page-of-trouble l)))))
 (defun with-page (l f)				;what style, layout and paint ask for comes from here
-  (let ((*join* #'(lambda (a) (join (living-base l) a))) (*find-font* #'(lambda (&rest what) (apply (living-finder l) what))) (web-paint::*font-at* #'(lambda (a axes ask) (font-named l a axes ask))) (*picture-size* #'(lambda (x) (let ((p (picture-for l x))) (if p (values (picture-wide p) (picture-high p)) (if (stringp x) nil (told-size x)))))) (*picture-of* #'(lambda (x) (picture-for l x)))) (funcall f)))
+  (let ((*join* #'(lambda (a) (join (living-base l) a))) (*find-font* #'(lambda (&rest what) (apply (living-finder l) what))) (web-paint::*font-at* #'(lambda (a axes ask) (font-named l a axes ask))) (*picture-size* #'(lambda (x) (block a-size-of (let ((p (if (and (not (stringp x)) (eq (element-space x) :svg)) (return-from a-size-of (size-in-page x)) (picture-for l x)))) (if p (picture-told p) (if (stringp x) nil (told-size x))))))) (*picture-of* #'(lambda (x) (picture-for l x)))) (funcall f)))
 (defun told-size (e)				;what its WIDTH and HEIGHT say, until it's there
   (flet ((n (name) (let ((v (attribute e name))) (if v (parse-integer v :junk-allowed t) nil)))) (let ((w (n "width")) (h (n "height"))) (if (and w h (> w 0) (> h 0)) (values w h) nil))))
 (defun style-page (l)

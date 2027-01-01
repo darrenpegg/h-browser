@@ -17,7 +17,7 @@
 (if (and (boundp 'cl-user::*without-scripts*) (symbol-value 'cl-user::*without-scripts*)) nil
   (let ((folder (concatenate 'string *here* "../h-script/")) (*compile-print* nil)) (dolist (f (engine-files folder)) (handler-bind ((warning #'muffle-warning)) (load (concatenate 'string folder f))))))
 (let ((only (symbol-value (if (boundp 'cl-user::*only*) 'cl-user::*only* (progn (setf (symbol-value 'cl-user::*only*) nil) 'cl-user::*only*)))))
-  (dolist (f (root-files)) (if (and #+sbcl (not (member f '("system/paint/screen.lisp" "system/paint/changes.lisp" "system/net/net.lisp" "system/net/socket.lisp" "system/page/page.lisp" "system/page/translating.lisp" "system/page/scripts.lisp") :test #'string=)) (or (null only) (search only f))) (let ((*compile-print* nil)) (handler-bind ((warning #'(lambda (c) (if (typep c 'style-warning) nil (format t "~&~A: ~A~%" f c)) (muffle-warning c)))) (load (concatenate 'string *here* f)))))))
+  (dolist (f (root-files)) (if (and #+sbcl (not (member f '("system/paint/drawings.lisp" "system/paint/screen.lisp" "system/paint/changes.lisp" "system/net/net.lisp" "system/net/socket.lisp" "system/page/page.lisp" "system/page/translating.lisp" "system/page/scripts.lisp") :test #'string=)) (or (null only) (search only f))) (let ((*compile-print* nil)) (handler-bind ((warning #'(lambda (c) (if (typep c 'style-warning) nil (format t "~&~A: ~A~%" f c)) (muffle-warning c)))) (load (concatenate 'string *here* f)))))))
 #+sbcl (handler-bind ((warning #'muffle-warning)) (load (concatenate 'string *heartwood* "system/json.lisp")))
 (defun suite (name) (concatenate 'string *here* "suites/" name))
 (defun json-of (name)				;a half of a surrogate pair by itself is what a page's own text would have there: the unknown character

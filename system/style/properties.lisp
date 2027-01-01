@@ -259,7 +259,19 @@
 (defproperty "contain" :none :read (if (every #'(lambda (p) (word-in p '(:none :strict :content :size :inline-size :layout :style :paint))) l) (mapcar #'part-word l) nil)) (know :strict :inline-size :size :layout :style :paint)
 (defproperty "content-visibility" :visible :words (:visible :auto :hidden)) (defproperty "scroll-behavior" :auto :words (:auto :smooth)) (defproperty "orphans" 2 :inherited t :read (only l #'a-whole)) (defproperty "widows" 2 :inherited t :read (only l #'a-whole))
 (defproperty "scrollbar-width" :auto :words (:auto :thin :none)) (defproperty "container-type" :normal :words (:normal :inline-size :size)) (defproperty "container-name" :none :words (:none) :read (if (every #'(lambda (p) (eq (part-kind p) :ident)) l) (mapcar #'part-text l) nil))
-(defproperty "fill" 255 :inherited t :words (:none) :read (only l #'a-color) :compute (computed-color v)) (defproperty "stroke" :none :inherited t :words (:none) :read (only l #'a-color) :compute (computed-color v)) (defproperty "stroke-width" 1 :inherited t :read (or (only l #'a-number) (only l #'a-length)) :compute (computed-length v))
+
+;;;; Of drawings. A paint is a color, or (:paint address . color) for one that's described elsewhere
+(defun read-paint (l)
+  (let ((a (and l (an-address (car l))))) (if a (if (and (cdr l) (not (cddr l))) (let ((c (or (word-in (cadr l) '(:none)) (a-color (cadr l))))) (if c (list* :paint a c) nil)) (if (cdr l) nil (list* :paint a :none))) (if (among l '(:context-fill :context-stroke)) (list* :paint (part-text (car l)) :none) (only l #'a-color)))))
+(know :context-fill :context-stroke)
+(defun computed-paint (v) (if (and (consp v) (eq (car v) :paint)) (list* :paint (second v) (computed-color (cddr v))) (computed-color v)))
+(defun a-part (l) (let ((x (only l #'a-scale))) (if x (max 0 (min 1 x)) nil)))
+(defproperty "fill" 255 :inherited t :words (:none) :read (read-paint l) :compute (computed-paint v)) (defproperty "stroke" :none :inherited t :words (:none) :read (read-paint l) :compute (computed-paint v)) (defproperty "stop-color" 255 :read (only l #'a-color) :compute (computed-color v))
+(defproperty "fill-opacity" 1 :inherited t :read (a-part l)) (defproperty "stroke-opacity" 1 :inherited t :read (a-part l)) (defproperty "stop-opacity" 1 :read (a-part l))
+(defproperty "fill-rule" :nonzero :inherited t :words (:nonzero :evenodd)) (defproperty "clip-rule" :nonzero :inherited t :words (:nonzero :evenodd)) (defproperty "stroke-linecap" :butt :inherited t :words (:butt :round :square)) (defproperty "stroke-linejoin" :miter :inherited t :words (:miter :round :bevel :miter-clip :arcs)) (defproperty "stroke-miterlimit" 4 :inherited t :read (only l #'a-number))
+(defproperty "text-anchor" :start :inherited t :words (:start :middle :end)) (defproperty "dominant-baseline" :auto :inherited t :words (:auto :alphabetic :middle :central :hanging :mathematical :ideographic :text-top :text-bottom :text-before-edge :text-after-edge))
+(defproperty "stroke-dasharray" :none :inherited t :words (:none) :read (let ((v (mapcar #'(lambda (p) (or (a-number p) (a-length-or-percent p))) (remove-if #'(lambda (p) (mark-p p #\,)) l)))) (if (or (null v) (member nil v)) nil v)) :compute (if (consp v) (computed-lengths v) v)) (defproperty "stroke-dashoffset" 0 :inherited t :read (or (only l #'a-number) (only l #'a-length-or-percent)) :compute (computed-length v))
+(defproperty "stroke-width" 1 :inherited t :read (or (only l #'a-number) (only l #'a-length)) :compute (computed-length v))
 
 ;;;; By the text's direction
 (macrolet ((both (&rest l) `(progn ,@(mapcar #'(lambda (x) `(defsided ,(first x) ,(second x) ,(or (third x) (second x)))) l))))

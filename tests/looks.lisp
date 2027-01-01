@@ -3,7 +3,8 @@
 (in-package "CL-USER")
 (handler-bind ((warning #'muffle-warning))
   (load (concatenate 'string *heartwood* "bootstrap/files.lisp"))
-  (let ((*error-output* (make-broadcast-stream)) (*standard-output* (make-broadcast-stream))) (dolist (f (append '("formats/bytes" "formats/bits" "formats/deflate") (symbol-value (find-symbol "*FORMATS*" "CL-USER")))) (if (or (search "/3d/" f) (search "/text/" f)) nil (load (let ((name (concatenate 'string *heartwood* (string-left-trim "./" (format nil "~A.lisp" f))))) (if (probe-file name) name (format nil "~A.lisp" f))))))))
+  (let ((*error-output* (make-broadcast-stream)) (*standard-output* (make-broadcast-stream))) (dolist (f (append '("formats/bytes" "formats/bits" "formats/deflate") (symbol-value (find-symbol "*FORMATS*" "CL-USER")))) (if (or (search "/3d/" f) (and (search "/text/" f) (not (search "/text/xml" f)))) nil (load (let ((name (concatenate 'string *heartwood* (string-left-trim "./" (format nil "~A.lisp" f))))) (if (probe-file name) name (format nil "~A.lisp" f))))))
+    (load (concatenate 'string *here* "system/paint/drawings.lisp"))))
 (defpackage "LOOKS" (:use "COMMON-LISP" "WEB-DOCUMENT" "WEB-STYLE" "WEB-LAYOUT" "WEB-PAINT") (:shadow #:text) (:shadowing-import-from "WEB-LAYOUT" #:line))
 (in-package "LOOKS")
 (defvar *wpt* (cl-user::suite "wpt"))
@@ -59,12 +60,13 @@
 ;;;; Pictures
 (defvar *pictures* (make-hash-table :test #'equal))
 (defvar *base* "/")
+(setq *drawing-at* #'(lambda (a) (let ((p (picture-at (join *base* a)))) (if (and p (picture-drawing p)) (drawing-tree p) nil))))
 (defun picture-at (a)
   (multiple-value-bind (p known) (gethash a *pictures*)
     (if known p (setf (gethash a *pictures*)
-		      (let ((v (octets-at a))) (if v (handler-case (let* ((p (formats:read-picture v)) (w (formats:picture-width p)) (h (formats:picture-height p)) (o (formats:picture-pixels p)) (d (make-array (* w h) :element-type '(unsigned-byte 32)))) (dotimes (i (* w h)) (setf (aref d i) (logior (ash (aref o (* 4 i)) 24) (ash (aref o (+ 1 (* 4 i))) 16) (ash (aref o (+ 2 (* 4 i))) 8) (aref o (+ 3 (* 4 i)))))) (make-picture :wide w :high h :data d)) (error () nil)) nil))))))
-(defun picture-of (x) (if (stringp x) (picture-at x) (let ((a (or (attribute x "src") (attribute x "data")))) (if a (picture-at (join *base* a)) nil))))
-(setq web-paint:*picture-of* #'picture-of *picture-size* #'(lambda (e) (let ((p (picture-of e))) (if p (values (picture-wide p) (picture-high p)) nil))))
+		      (let ((v (octets-at a))) (if v (block a-picture (handler-case (let* ((p (if (eq (formats:picture-kind-of v) :svg) (return-from a-picture (picture-of-drawing v)) (formats:read-picture v))) (w (formats:picture-width p)) (h (formats:picture-height p)) (o (formats:picture-pixels p)) (d (make-array (* w h) :element-type '(unsigned-byte 32)))) (dotimes (i (* w h)) (setf (aref d i) (logior (ash (aref o (* 4 i)) 24) (ash (aref o (+ 1 (* 4 i))) 16) (ash (aref o (+ 2 (* 4 i))) 8) (aref o (+ 3 (* 4 i)))))) (make-picture :wide w :high h :data d)) (error () nil))) nil))))))
+(defun picture-of (x) (if (stringp x) (picture-at x) (if (eq (element-space x) :svg) (drawing-in-page x *pictures*) (let ((a (or (attribute x "src") (attribute x "data")))) (if a (picture-at (join *base* a)) nil)))))
+(setq web-paint:*picture-of* #'picture-of *picture-size* #'(lambda (e) (if (and (not (stringp e)) (eq (element-space e) :svg)) (size-in-page e) (let ((p (picture-of e))) (if p (picture-told p) nil)))))
 
 ;;;; One page drawn
 (defvar *drawn* (make-hash-table :test #'equal))

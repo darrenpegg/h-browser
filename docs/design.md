@@ -52,7 +52,7 @@ HTTP, redirects, cookies, a cache on disk, `gzip`, `data:` and `file:`, and whic
 ### 2 Pictures
 The readers are Heartwood's, in its `formats/image/`: PNG, JPEG, GIF, WebP, BMP and ICO, moving ones too, turned as the camera was held and in sRGB. They were made on 2026-12-30. What's left for this layer is what a browser adds: which pictures are kept and for how long, a moving one's clock, pictures shown while they arrive, and unpacking in a process of its own, away from the page. AVIF later.
 
-SVG isn't here: it's a document with styles, so it belongs above paint, as a part of its own that the page layer calls.
+SVG's own reader and drawer are in Heartwood, as a format that any program can use. What's here is only how a page's styles and sizes get to it, in the paint layer (`drawings.lisp`).
 
 ### 3 Document
 Bytes to characters, characters to tokens, tokens to a tree, with the standard's exact repair of broken HTML. Nodes, attributes, events, and a record of what was changed, so that upper layers do again only what they must.

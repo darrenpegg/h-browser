@@ -1,0 +1,8 @@
+<!doctype html><title>Drawings</title>
+<style>body{margin:0} svg,img{display:block} .icon{width:20px;height:20px;fill:currentColor;color:#123456} .fills{width:120px}</style>
+<svg style="display:none"><symbol id="s" viewBox="0 0 10 10"><path d="M0 0h10v10z"/></symbol></svg>
+<svg id="a" class="icon"><use href="#s"/></svg>
+<div class="fills"><svg id="b" viewBox="0 0 30 10"><rect id="r" width="30" height="10" fill="red"/></svg></div>
+<img src="dot.svg" width="40"><img src="dot.svg">
+<svg id="c" width="16" height="16"><use href="dot.svg#ring"/></svg>
+<script>setTimeout(function () { document.getElementById('r').setAttribute('fill', '#00ff01'); document.title = 'Changed' }, 300)</script>

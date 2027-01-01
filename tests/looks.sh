@@ -4,7 +4,7 @@
 #   KEEP=file: each test's result is left there. Those right before are in tests/looks.txt: one of them that isn't now is named. SAVE=1 keeps the new list, when all were run
 cd "$(dirname "$0")/.." || exit 1
 source=${SOURCE:-../heartwood}; jobs=${JOBS:-12}; out=$(mktemp -d) || exit 1; trap 'rm -rf "${out:?}"' EXIT
-[ $# = 0 ] && set -- css/CSS2 css/css-flexbox css/css-grid css/css-tables css/css-text css/css-backgrounds css/css-cascade css/css-variables css/css-lists css/css-position css/css-sizing css/css-ui
+[ $# = 0 ] && set -- css/CSS2 css/css-flexbox css/css-grid css/css-tables css/css-text css/css-backgrounds css/css-cascade css/css-variables css/css-lists css/css-position css/css-sizing css/css-ui svg
 for f in "$@"; do (cd suites/wpt && find "$f" -type f \( -name '*.html' -o -name '*.htm' -o -name '*.xht' -o -name '*.xhtml' \) ! -path '*/reference/*' ! -path '*/support/*' ! -name '*-ref.*'); done | sort -u | sed 's,^,/,' > "$out/all"
 cat > "$out/make.lisp" <<END
 (setf *read-default-float-format* 'single-float)
